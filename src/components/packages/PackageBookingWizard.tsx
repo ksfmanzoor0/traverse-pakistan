@@ -12,6 +12,7 @@ import { TrustStrip } from "@/components/booking/TrustStrip";
 import { ReviewQuoteCard } from "@/components/booking/ReviewQuoteCard";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { trackAddToCart } from "@/lib/analytics/track";
+import { packageAllowsPromo } from "@/lib/promo/rules";
 
 type DepartureCity = "islamabad" | "lahore" | "karachi";
 
@@ -247,7 +248,9 @@ export function PackageBookingWizard({ pkg, reviews }: { pkg: Package; reviews: 
     error?: string;
   }>({ status: "idle" });
 
-  const promoDiscount = promoState.status === "applied" ? Math.min(promoState.discount ?? 0, subtotal) : 0;
+  const promoAllowed = packageAllowsPromo(pkg.duration);
+  const promoDiscount =
+    promoAllowed && promoState.status === "applied" ? Math.min(promoState.discount ?? 0, subtotal) : 0;
   const total = Math.max(0, subtotal - promoDiscount);
 
   async function applyPromo() {
@@ -258,7 +261,7 @@ export function PackageBookingWizard({ pkg, reviews }: { pkg: Package; reviews: 
       const r = await fetch("/api/promo/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, packageSlug: pkg.slug }),
       });
       const j = (await r.json()) as { ok: boolean; discount?: number; code?: string; error?: string };
       if (!r.ok || !j.ok) {
@@ -348,7 +351,7 @@ export function PackageBookingWizard({ pkg, reviews }: { pkg: Package; reviews: 
         // Attach promo code to the booking so IPN-side consumption on payment
         // success can find + burn it. Non-fatal — if this fails the booking
         // still goes through, just without the discount recorded.
-        if (promoState.status === "applied" && promoState.code) {
+        if (promoAllowed && promoState.status === "applied" && promoState.code) {
           try {
             await fetch(`/api/bookings/${result.bookingRef}/promo`, {
               method: "POST",
@@ -590,7 +593,8 @@ export function PackageBookingWizard({ pkg, reviews }: { pkg: Package; reviews: 
               </div>
             </div>
 
-            {/* Traverse promo code — self-use, one code per user */}
+            {/* Traverse promo code — self-use, one code per user, 3+ day packages */}
+            {promoAllowed && (
             <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-primary)] p-5">
               <p className="text-[12px] font-bold uppercase tracking-wide text-[var(--text-secondary)] mb-3">Traverse promo code</p>
               {promoState.status === "applied" ? (
@@ -633,6 +637,7 @@ export function PackageBookingWizard({ pkg, reviews }: { pkg: Package; reviews: 
                 </div>
               )}
             </div>
+            )}
 
             {/* Payment plan */}
             <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-primary)] p-5">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServer, getSupabaseAdmin } from "@/lib/supabase/server";
 import type { PromoCodeRow } from "@/lib/promo/mint";
+import { packageAllowsPromo, PROMO_SHORT_PACKAGE_ERROR } from "@/lib/promo/rules";
 
 /**
  * POST /api/bookings/[ref]/promo — attach a validated promo code to a newly
@@ -46,13 +47,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   // Only allow attaching to a booking owned by this user
   const { data: booking } = await admin
     .from("package_bookings")
-    .select("booking_ref, user_id, promo_code")
+    .select("booking_ref, user_id, promo_code, package_slug")
     .eq("booking_ref", ref)
     .maybeSingle();
-  const bookingRow = booking as { booking_ref: string; user_id: string | null; promo_code: string | null } | null;
+  const bookingRow = booking as {
+    booking_ref: string;
+    user_id: string | null;
+    promo_code: string | null;
+    package_slug: string | null;
+  } | null;
   if (!bookingRow) return NextResponse.json({ ok: false, error: "Booking not found" }, { status: 404 });
   if (bookingRow.user_id && bookingRow.user_id !== user.id) {
     return NextResponse.json({ ok: false, error: "Not your booking" }, { status: 403 });
+  }
+
+  const { data: pkg } = await admin
+    .from("packages")
+    .select("duration")
+    .eq("slug", bookingRow.package_slug ?? "")
+    .maybeSingle();
+  if (!pkg || !packageAllowsPromo((pkg as { duration: number }).duration)) {
+    return NextResponse.json({ ok: false, error: PROMO_SHORT_PACKAGE_ERROR }, { status: 400 });
   }
   if (bookingRow.promo_code) {
     return NextResponse.json({ ok: false, error: "Promo already attached" }, { status: 409 });
