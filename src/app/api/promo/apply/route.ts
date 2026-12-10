@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServer, getSupabaseAdmin } from "@/lib/supabase/server";
 import type { PromoCodeRow } from "@/lib/promo/mint";
+import { packageAllowsPromo, PROMO_SHORT_PACKAGE_ERROR } from "@/lib/promo/rules";
 
 /**
  * POST /api/promo/apply — validates a user-owned promo code and returns
@@ -19,9 +20,11 @@ export async function POST(req: Request) {
   }
 
   let code: string | undefined;
+  let packageSlug: string | undefined;
   try {
-    const body = (await req.json()) as { code?: unknown };
+    const body = (await req.json()) as { code?: unknown; packageSlug?: unknown };
     code = typeof body.code === "string" ? body.code.trim() : undefined;
+    packageSlug = typeof body.packageSlug === "string" ? body.packageSlug.trim() : undefined;
   } catch {
     return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
   }
@@ -30,6 +33,13 @@ export async function POST(req: Request) {
   }
 
   const admin = getSupabaseAdmin();
+
+  if (packageSlug) {
+    const { data: pkg } = await admin.from("packages").select("duration").eq("slug", packageSlug).maybeSingle();
+    if (pkg && !packageAllowsPromo((pkg as { duration: number }).duration)) {
+      return NextResponse.json({ ok: false, error: PROMO_SHORT_PACKAGE_ERROR }, { status: 400 });
+    }
+  }
   const { data } = await admin
     .from("promo_codes" as never)
     .select("*")
