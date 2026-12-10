@@ -12,7 +12,13 @@ const FALLBACK_IMAGES = [1, 14, 9, 12, 15, 10].map((n) => ({
   focalPoint: "center" as const,
 }));
 
-type HeroImage = { url: string; alt: string; focalPoint?: "top" | "center" | "bottom" };
+type HeroImage = {
+  url: string;
+  alt: string;
+  focalPoint?: "top" | "center" | "bottom";
+  mediaType?: "image" | "gif" | "video";
+  posterUrl?: string | null;
+};
 
 export function HeroSection({
   destinations = [],
@@ -22,6 +28,14 @@ export function HeroSection({
   slides?: HeroImage[];
 }) {
   const [slidesReady, setSlidesReady] = useState(false);
+  // Videos are skipped (poster only) for reduced-motion and data-saver users.
+  // Safe to read window here: HeroSectionWrapper loads this with ssr:false.
+  const [allowVideo] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    return !reduce && !saveData;
+  });
   const heroImages: HeroImage[] = slides && slides.length > 0 ? slides : FALLBACK_IMAGES;
 
   // Only render slides 1-5 after mount — avoids downloading 6 images on initial load.
@@ -41,18 +55,36 @@ export function HeroSection({
               className="hero-slide absolute inset-0"
               style={{ animationDelay: `${-i * 6}s` }}
             >
-              <Image
-                src={img.url}
-                alt={img.alt}
-                fill
-                priority={i === 0}
-                fetchPriority={i === 0 ? "high" : "low"}
-                loading={i === 0 ? "eager" : "lazy"}
-                sizes="(min-width: 1600px) 1600px, 100vw"
-                quality={i === 0 ? 75 : 55}
-                className="object-cover"
-                style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
-              />
+              {(img.mediaType !== "video" || img.posterUrl) && (
+                <Image
+                  src={img.mediaType === "video" ? img.posterUrl! : img.url}
+                  alt={img.alt}
+                  fill
+                  priority={i === 0}
+                  fetchPriority={i === 0 ? "high" : "low"}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  sizes="(min-width: 1600px) 1600px, 100vw"
+                  quality={i === 0 ? 75 : 55}
+                  // Optimizer would flatten an animated GIF to one frame.
+                  unoptimized={img.mediaType === "gif"}
+                  className="object-cover"
+                  style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
+                />
+              )}
+              {img.mediaType === "video" && allowVideo && (
+                <video
+                  src={img.url}
+                  poster={img.posterUrl ?? undefined}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload={i === 0 ? "auto" : "metadata"}
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full object-cover"
+                  style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
+                />
+              )}
             </div>
           );
         })}

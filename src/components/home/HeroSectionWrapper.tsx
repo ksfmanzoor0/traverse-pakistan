@@ -10,7 +10,13 @@ const HeroSection = dynamic(
   { ssr: false }
 );
 
-type HeroSlide = { url: string; alt: string; focalPoint?: "top" | "center" | "bottom" };
+type HeroSlide = {
+  url: string;
+  alt: string;
+  focalPoint?: "top" | "center" | "bottom";
+  mediaType?: "image" | "gif" | "video";
+  posterUrl?: string | null;
+};
 
 export function HeroSectionWrapper({
   destinations,

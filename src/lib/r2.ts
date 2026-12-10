@@ -66,6 +66,74 @@ async function awsSigV4Headers(
   return headers;
 }
 
+/**
+ * Presigned PUT URL so the browser can upload large files (hero videos)
+ * straight to R2, bypassing Vercel's 4.5 MB request-body limit.
+ * Only `host` is signed; the bucket needs a CORS rule allowing PUT.
+ */
+export async function presignR2Put(
+  key: string,
+  expiresSec = 600,
+): Promise<{ ok: boolean; uploadUrl?: string; publicUrl?: string; error?: string }> {
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKey = process.env.R2_ACCESS_KEY_ID;
+  const secretKey = process.env.R2_SECRET_ACCESS_KEY;
+  if (!endpoint || !accessKey || !secretKey) {
+    return { ok: false, error: "R2 credentials not configured" };
+  }
+  const url = new URL(`${endpoint}/${BUCKET}/${encodeURI(key)}`);
+  const now = new Date();
+  const datestamp = now.toISOString().slice(0, 10).replace(/-/g, "");
+  const amzdate = datestamp + "T" + now.toISOString().slice(11, 19).replace(/:/g, "") + "Z";
+  const credentialScope = `${datestamp}/auto/s3/aws4_request`;
+
+  const params = new URLSearchParams({
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${accessKey}/${credentialScope}`,
+    "X-Amz-Date": amzdate,
+    "X-Amz-Expires": String(expiresSec),
+    "X-Amz-SignedHeaders": "host",
+  });
+  params.sort();
+  // SigV4 wants %20 rather than "+", and "/" encoded inside query values.
+  const canonicalQuery = params.toString().replace(/\+/g, "%20");
+  const canonicalRequest = ["PUT", url.pathname, canonicalQuery, `host:${url.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzdate}\n${credentialScope}\n${await sha256hex(canonicalRequest)}`;
+
+  const kDate = await hmac(new TextEncoder().encode("AWS4" + secretKey).buffer as ArrayBuffer, datestamp);
+  const kRegion = await hmac(kDate, "auto");
+  const kService = await hmac(kRegion, "s3");
+  const kSigning = await hmac(kService, "aws4_request");
+  const signature = hex(await hmac(kSigning, stringToSign));
+
+  return {
+    ok: true,
+    uploadUrl: `${url.origin}${url.pathname}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+    publicUrl: `${MEDIA_BASE}/${encodeURI(key)}`,
+  };
+}
+
+/** HEAD an object; returns its size and content-type when it exists. */
+export async function headR2Object(
+  key: string,
+): Promise<{ ok: boolean; size?: number; contentType?: string; error?: string }> {
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKey = process.env.R2_ACCESS_KEY_ID;
+  const secretKey = process.env.R2_SECRET_ACCESS_KEY;
+  if (!endpoint || !accessKey || !secretKey) {
+    return { ok: false, error: "R2 credentials not configured" };
+  }
+  const url = new URL(`${endpoint}/${BUCKET}/${encodeURI(key)}`);
+  const headers = await awsSigV4Headers("HEAD", url, accessKey, secretKey);
+  const res = await fetch(url.toString(), { method: "HEAD", headers });
+  if (!res.ok) return { ok: false, error: `R2 HEAD ${res.status}` };
+  return {
+    ok: true,
+    size: Number(res.headers.get("content-length") ?? 0),
+    contentType: res.headers.get("content-type") ?? undefined,
+  };
+}
+
 export async function putR2Marker(key: string): Promise<{ ok: boolean; error?: string }> {
   const endpoint = process.env.R2_ENDPOINT;
   const accessKey = process.env.R2_ACCESS_KEY_ID;

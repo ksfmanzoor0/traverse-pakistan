@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import Image from "next/image";
 import {
   uploadHeroSlide,
+  createHeroVideoUpload,
+  finalizeHeroVideoSlide,
   deleteHeroSlide,
   setHeroSlidePublished,
   updateHeroSlideAlt,
@@ -13,8 +15,76 @@ import {
   type FocalPoint,
 } from "@/app/admin/hero-slides/actions";
 
-const ACCEPTED = "image/jpeg,image/png,image/webp,image/avif";
+const ACCEPTED = "image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm";
 const MAX_INPUT_BYTES = 30 * 1024 * 1024;
+// Videos go browser -> R2 directly (presigned URL), so only our own cap applies.
+const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+const VIDEO_SOFT_LIMIT = 8 * 1024 * 1024;
+// GIFs go through the server action untouched (resizing would kill animation).
+const MAX_GIF_BYTES = 4 * 1024 * 1024;
+
+type UploadKind = "image" | "gif" | "video";
+
+function kindOf(file: File): UploadKind {
+  if (file.type.startsWith("video/")) return "video";
+  if (file.type === "image/gif") return "gif";
+  return "image";
+}
+
+const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+
+// Grab a frame near the start of the video as a JPEG poster. The homepage
+// paints this instantly (LCP) and the video fades in over it once loaded.
+async function extractPoster(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error("decode"));
+    });
+    video.currentTime = Math.min(0.1, (video.duration || 1) / 2);
+    await new Promise<void>((resolve) => {
+      video.onseeked = () => resolve();
+    });
+    const scale = Math.min(1, MAX_DIMENSION / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx || canvas.width === 0) throw new Error("decode");
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("decode"))), "image/jpeg", JPEG_QUALITY),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// XHR rather than fetch so we can show upload progress for large videos.
+function putWithProgress(url: string, file: File, onProgress: (pct: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () =>
+      xhr.status >= 200 && xhr.status < 300
+        ? resolve()
+        : reject(new Error(`Storage rejected the upload (HTTP ${xhr.status}).`));
+    // A CORS block surfaces as a bare network error with status 0.
+    xhr.onerror = () =>
+      reject(new Error("Upload blocked before reaching storage. The R2 bucket CORS rule may be missing for this site."));
+    xhr.send(file);
+  });
+}
 const MAX_DIMENSION = 2560;
 const JPEG_QUALITY = 0.85;
 // Vercel rejects request bodies over 4.5 MB before they reach the action.
@@ -64,6 +134,8 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
   const [newFile, setNewFile] = useState<File | null>(null);
   const [newPreview, setNewPreview] = useState<string | null>(null);
   const [newAlt, setNewAlt] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const newKind: UploadKind | null = newFile ? kindOf(newFile) : null;
   const inputRef = useRef<HTMLInputElement>(null);
 
   function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -74,10 +146,17 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
       setNewPreview(null);
       return;
     }
-    if (f.size > MAX_INPUT_BYTES) {
+    const kind = kindOf(f);
+    const limit = kind === "video" ? MAX_VIDEO_BYTES : kind === "gif" ? MAX_GIF_BYTES : MAX_INPUT_BYTES;
+    if (f.size > limit) {
       setStatus({
         kind: "error",
-        text: `"${f.name}" is ${(f.size / 1024 / 1024).toFixed(1)} MB — pick something under 30 MB.`,
+        text:
+          kind === "video"
+            ? `"${f.name}" is ${mb(f.size)} MB. Videos must be under 20 MB, aim for 3-8 MB: 8-15 seconds, 1920px wide, no audio.`
+            : kind === "gif"
+              ? `"${f.name}" is ${mb(f.size)} MB. GIFs must be under 4 MB. Convert it to an MP4, it will be far smaller.`
+              : `"${f.name}" is ${mb(f.size)} MB. Pick something under 30 MB.`,
       });
       setNewFile(null);
       setNewPreview(null);
@@ -86,6 +165,52 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
     }
     setNewFile(f);
     setNewPreview(URL.createObjectURL(f));
+    if (kind === "video" && f.size > VIDEO_SOFT_LIMIT) {
+      setStatus({
+        kind: "warn",
+        text: `This video is ${mb(f.size)} MB. It will work, but under 8 MB loads noticeably faster on the homepage.`,
+      });
+    }
+  }
+
+  function resetPicker() {
+    setNewFile(null);
+    setNewPreview(null);
+    setNewAlt("");
+    setProgress(null);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function uploadVideo(file: File, alt: string) {
+    let poster: Blob;
+    try {
+      poster = await extractPoster(file);
+    } catch {
+      setStatus({
+        kind: "error",
+        text: "This browser can't read the video. Export it as an H.264 MP4 and try again.",
+      });
+      return;
+    }
+    const prep = await createHeroVideoUpload(file.type, file.size);
+    if (!prep.ok || !prep.uploadUrl || !prep.key) {
+      setStatus({ kind: "error", text: prep.error ?? "Could not prepare upload" });
+      return;
+    }
+    setProgress(0);
+    await putWithProgress(prep.uploadUrl, file, setProgress);
+    const fd = new FormData();
+    fd.append("key", prep.key);
+    fd.append("poster", new File([poster], "poster.jpg", { type: "image/jpeg" }));
+    fd.append("alt", alt);
+    const res = await finalizeHeroVideoSlide(fd);
+    if (!res.ok || !res.row) {
+      setStatus({ kind: "error", text: res.error ?? "Saving the slide failed" });
+      return;
+    }
+    setRows((prev) => [...prev, res.row!]);
+    resetPicker();
+    setStatus({ kind: "ok", text: "Video slide added. Homepage refreshes shortly." });
   }
 
   function handleUpload() {
@@ -97,7 +222,15 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
     const alt = newAlt.trim();
     startTransition(async () => {
       try {
-        const { blob, type, resized } = await prepareImage(chosen);
+        if (kindOf(chosen) === "video") {
+          await uploadVideo(chosen, alt);
+          return;
+        }
+        // GIFs skip the canvas pass, which would flatten them to one frame.
+        const { blob, type, resized } =
+          kindOf(chosen) === "gif"
+            ? { blob: chosen as Blob, type: chosen.type, resized: false }
+            : await prepareImage(chosen);
         if (blob.size > MAX_UPLOAD_BYTES) {
           setStatus({
             kind: "error",
@@ -114,10 +247,7 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
           return;
         }
         setRows((prev) => [...prev, res.row!]);
-        setNewFile(null);
-        setNewPreview(null);
-        setNewAlt("");
-        if (inputRef.current) inputRef.current.value = "";
+        resetPicker();
         setStatus({
           kind: "ok",
           text: resized
@@ -125,6 +255,7 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
             : "Slide added. Homepage refreshes shortly.",
         });
       } catch (err) {
+        setProgress(null);
         setStatus({ kind: "error", text: (err as Error).message || "Upload failed" });
       }
     });
@@ -246,7 +377,8 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
         <div className="text-center">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">Add a new slide</h2>
           <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            JPG, PNG, WEBP, or AVIF. Large images are auto-downscaled to 2560px before upload.
+            Photos (JPG, PNG, WEBP, AVIF) are auto-downscaled to 2560px. Videos: MP4 or WEBM under
+            20 MB, best at 8-15 seconds, 1920px wide, no audio. GIFs under 4 MB.
           </p>
         </div>
 
@@ -255,7 +387,16 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
             className="relative w-full max-w-md aspect-[16/9] rounded-[var(--radius-sm)] overflow-hidden border border-dashed bg-[var(--bg-subtle)]"
             style={{ borderColor: "var(--border-default)" }}
           >
-            {newPreview ? (
+            {newPreview && newKind === "video" ? (
+              <video
+                src={newPreview}
+                muted
+                loop
+                autoPlay
+                playsInline
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : newPreview ? (
               <Image
                 src={newPreview}
                 alt="New slide preview"
@@ -291,12 +432,26 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
                 opacity: pending ? 0.5 : 1,
               }}
             >
-              {newFile ? "Choose a different image" : "Choose image"}
+              {newFile ? "Choose a different file" : "Choose photo, video, or GIF"}
             </label>
             <span className="text-xs text-[var(--text-secondary)] max-w-[280px] truncate text-center">
-              {newFile ? newFile.name : "No image selected"}
+              {newFile ? `${newFile.name} (${mb(newFile.size)} MB)` : "No file selected"}
             </span>
           </div>
+
+          {progress !== null && (
+            <div className="w-full max-w-md" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-2 rounded-full overflow-hidden bg-[var(--bg-subtle)]">
+                <div
+                  className="h-full bg-[var(--primary)] transition-[width] duration-[var(--duration-fast)]"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-center text-[var(--text-tertiary)]">
+                {progress < 100 ? `Uploading video ${progress}%` : "Saving slide"}
+              </p>
+            </div>
+          )}
 
           <div className="w-full max-w-md">
             <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1 uppercase tracking-wider text-center">
@@ -356,7 +511,7 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
             >
               <div className="relative aspect-[16/9] rounded-[var(--radius-sm)] overflow-hidden bg-[var(--bg-subtle)]">
                 <Image
-                  src={row.url}
+                  src={row.mediaType === "video" && row.posterUrl ? row.posterUrl : row.url}
                   alt={row.alt || "Hero slide"}
                   fill
                   sizes="220px"
@@ -373,6 +528,14 @@ export function HeroSlidesManager({ initialRows }: { initialRows: HeroSlideRow[]
                 >
                   {idx + 1}
                 </div>
+                {row.mediaType !== "image" && (
+                  <div
+                    className="absolute top-2 right-2 h-6 px-2 rounded-full text-[11px] font-bold flex items-center justify-center uppercase tracking-wider"
+                    style={{ background: "rgba(0,0,0,0.6)", color: "white" }}
+                  >
+                    {row.mediaType === "video" ? "Video" : "GIF"}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2 min-w-0">
