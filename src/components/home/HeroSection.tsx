@@ -12,6 +12,26 @@ const FALLBACK_IMAGES = [1, 14, 9, 12, 15, 10].map((n) => ({
   focalPoint: "center" as const,
 }));
 
+// Each slide holds for SLIDE_SECONDS; the next one fades in over FADE_SECONDS
+// on top before this one fades out, so there is never a dark dip.
+const SLIDE_SECONDS = 6;
+const FADE_SECONDS = 1.5;
+
+// The crossfade cycle must match the number of slides. A fixed 36s cycle
+// (built for 6 slides) left a blank gap whenever fewer were published.
+function crossfadeCss(count: number): string {
+  if (count <= 1) return ".hero-slides .hero-slide{animation:none;opacity:1}";
+  const total = count * SLIDE_SECONDS;
+  const pct = (sec: number) => `${((sec / total) * 100).toFixed(3)}%`;
+  const name = `heroCrossfade${count}`;
+  const delays = Array.from({ length: count }, (_, i) =>
+    // Slide i becomes fully visible at i * SLIDE_SECONDS.
+    `.hero-slides .hero-slide:nth-child(${i + 1}){animation-delay:${i === 0 ? 0 : -(total - i * SLIDE_SECONDS)}s}`,
+  ).join("");
+  return `@keyframes ${name}{0%,${pct(SLIDE_SECONDS)}{opacity:1}${pct(SLIDE_SECONDS + FADE_SECONDS)},${pct(total - FADE_SECONDS)}{opacity:0}100%{opacity:1}}
+@media (prefers-reduced-motion:no-preference){.hero-slides .hero-slide{animation:${name} ${total}s infinite}${delays}}`;
+}
+
 type HeroImage = { url: string; alt: string; focalPoint?: "top" | "center" | "bottom" };
 
 export function HeroSection({
@@ -32,14 +52,14 @@ export function HeroSection({
 
   return (
     <section className="relative hidden md:block">
-      <div className="absolute inset-0 overflow-hidden">
+      <style>{crossfadeCss(heroImages.length)}</style>
+      <div className="hero-slides absolute inset-0 overflow-hidden">
         {heroImages.map((img, i) => {
           if (i > 0 && !slidesReady) return null;
           return (
             <div
               key={img.url}
               className="hero-slide absolute inset-0"
-              style={{ animationDelay: `${-i * 6}s` }}
             >
               <Image
                 src={img.url}
