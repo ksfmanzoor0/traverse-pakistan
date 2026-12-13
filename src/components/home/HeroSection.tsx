@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { SearchWidget, type DestinationOption } from "./SearchWidget";
+import { HERO_IMAGE_QUALITY, HERO_IMAGE_SIZES } from "./hero-image";
 
 const MEDIA = "https://media.traversepakistan.com";
 
@@ -81,8 +82,8 @@ export function HeroSection({
                 priority={i === 0}
                 fetchPriority={i === 0 ? "high" : "low"}
                 loading={i === 0 ? "eager" : "lazy"}
-                sizes="100vw"
-                quality={90}
+                sizes={HERO_IMAGE_SIZES}
+                quality={HERO_IMAGE_QUALITY}
                 className="object-contain"
               />
             </div>
