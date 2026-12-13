@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
+import { getImageProps } from "next/image";
 
 import { HeroSectionWrapper } from "@/components/home/HeroSectionWrapper";
 import { getDestinationOptions } from "@/services/destination.service";
 import { getPublishedHeroSlides } from "@/services/hero-slides.service";
+import { HERO_IMAGE_QUALITY, HERO_IMAGE_SIZES } from "@/components/home/hero-image";
 import { StatsBar } from "@/components/home/StatsBar";
 import { PopularToursCarousel } from "@/components/home/PopularToursCarousel";
 import { TravelStylesGrid } from "@/components/home/TravelStylesGrid";
@@ -43,8 +45,32 @@ export default async function Home() {
     getPublishedHeroSlides().catch(() => []),
   ]);
 
+  // HeroSection is client-only, so Next can't emit its own preload for the
+  // LCP image. Preload the actual first published slide with the same
+  // srcset/sizes the <img> will use, so the browser reuses the response.
+  const firstSlide = heroSlides[0];
+  const heroPreload = firstSlide
+    ? getImageProps({
+        src: firstSlide.url,
+        alt: "",
+        fill: true,
+        sizes: HERO_IMAGE_SIZES,
+        quality: HERO_IMAGE_QUALITY,
+      }).props
+    : null;
+
   return (
     <>
+      {heroPreload && (
+        <link
+          rel="preload"
+          as="image"
+          imageSrcSet={heroPreload.srcSet}
+          imageSizes={heroPreload.sizes}
+          fetchPriority="high"
+          media="(min-width: 768px)"
+        />
+      )}
       {/*
         Desktop only — hero + stats.
         HeroSectionWrapper is client-only (dynamic ssr:false + DesktopOnly's
