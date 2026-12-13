@@ -61,6 +61,19 @@ export function HeroSection({
               key={img.url}
               className="hero-slide absolute inset-0"
             >
+              {/* Backdrop: a tiny, blurred copy of the same photo fills the
+                  space beside it, so the strip never shows empty bars. */}
+              <Image
+                src={img.url}
+                alt=""
+                aria-hidden="true"
+                fill
+                loading={i === 0 ? "eager" : "lazy"}
+                sizes="64px"
+                quality={40}
+                className="object-cover scale-110 blur-2xl brightness-75"
+              />
+              {/* The photo itself: whole frame, never cropped or zoomed. */}
               <Image
                 src={img.url}
                 alt={img.alt}
@@ -69,9 +82,8 @@ export function HeroSection({
                 fetchPriority={i === 0 ? "high" : "low"}
                 loading={i === 0 ? "eager" : "lazy"}
                 sizes="100vw"
-                quality={75}
-                className="object-cover"
-                style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
+                quality={90}
+                className="object-contain"
               />
             </div>
           );
@@ -81,12 +93,7 @@ export function HeroSection({
       </div>
 
       {/* Content */}
-      {/* Fill the screen below the announcement bar + navbar (~112px), capped
-          at 16:9 so wide monitors don't crop landscape photos to a strip. */}
-      <div
-        className="relative z-10 flex flex-col items-center justify-center px-5 sm:px-8 pt-6 pb-24"
-        style={{ minHeight: "max(540px, min(calc(100svh - 112px), 56.25vw))" }}
-      >
+      <div className="relative z-10 flex flex-col items-center justify-center min-h-[540px] px-5 sm:px-8 pt-6 pb-24">
         <h1
           className="text-[var(--on-dark)] leading-[1.05] tracking-[-0.03em] font-extrabold text-center max-w-3xl"
           style={{
