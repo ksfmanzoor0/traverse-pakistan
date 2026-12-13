@@ -61,19 +61,8 @@ export function HeroSection({
               key={img.url}
               className="hero-slide absolute inset-0"
             >
-              {/* Backdrop: a tiny, blurred copy of the same photo fills the
-                  space beside it, so the strip never shows empty bars. */}
-              <Image
-                src={img.url}
-                alt=""
-                aria-hidden="true"
-                fill
-                loading={i === 0 ? "eager" : "lazy"}
-                sizes="64px"
-                quality={40}
-                className="object-cover scale-110 blur-2xl brightness-75"
-              />
-              {/* The photo itself: whole frame, never cropped or zoomed. */}
+              {/* Fills the strip edge to edge (object-cover), as the original
+                  site did; the admin focal point picks which band shows. */}
               <Image
                 src={img.url}
                 alt={img.alt}
@@ -83,7 +72,8 @@ export function HeroSection({
                 loading={i === 0 ? "eager" : "lazy"}
                 sizes="100vw"
                 quality={90}
-                className="object-contain"
+                className="object-cover"
+                style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
               />
             </div>
           );
