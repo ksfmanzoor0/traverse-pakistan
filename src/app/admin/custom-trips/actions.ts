@@ -307,6 +307,16 @@ export async function readItineraryFromPdf(ref: string): Promise<Result<ParsedQu
   return parsePdfAt(trip.itineraryPdfUrl, ref);
 }
 
+// Removing the PDF on the New trip form deletes the draft straight away;
+// abandoned drafts are swept by /api/cron/custom-trip-drafts.
+export async function deleteDraftItineraryPdf(url: string): Promise<Result> {
+  await requireAdmin();
+  const key = r2KeyFromUrl(url);
+  if (!key?.startsWith(DRAFT_PREFIX)) return { ok: false, error: "Unexpected PDF location" };
+  const res = await deleteR2Object(key);
+  return res.ok ? { ok: true } : { ok: false, error: res.error ?? "Delete failed" };
+}
+
 // Same as above for a draft PDF on the New trip form.
 export async function readItineraryFromDraftPdf(url: string): Promise<Result<ParsedQuote>> {
   await requireAdmin();

@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import { STANDARD_EXCLUSIONS, STANDARD_INCLUSIONS, type CustomTrip, type ItineraryDay } from "@/lib/custom-trips/shared";
 import {
   createCustomTrip,
+  deleteDraftItineraryPdf,
   getDraftItineraryUploadUrl,
   readItineraryFromDraftPdf,
   readItineraryFromPdf,
@@ -18,6 +19,15 @@ const inputCls =
   "w-full h-10 px-3 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-primary)] text-[14px] text-[var(--text-primary)]";
 const labelCls = "block text-[12px] font-semibold text-[var(--text-tertiary)] mb-1";
 const sectionCls = "rounded-[var(--radius-md)] border border-[var(--border-default)] p-5 space-y-4";
+
+function titleFromFileName(name: string): string {
+  return name
+    .replace(/\.pdf$/i, "")
+    .replace(/[_]+/g, " ")
+    .replace(/\s*(copy|-\s*\d+)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function toInt(v: string): number {
   return Math.round(Number(v.replace(/,/g, "")) || 0);
@@ -279,6 +289,8 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
 
   async function onDraftUploaded(pdf: { url: string; name: string }) {
     setDraftPdf(pdf);
+    // The quote's file name is the trip title ("6 Day Hunza Skardu Spring Flight Isl.pdf").
+    if (!title.trim()) setTitle(titleFromFileName(pdf.name));
     const res = await readItineraryFromDraftPdf(pdf.url);
     if (!res.ok) {
       setFillNote(`PDF attached, but ${res.error.charAt(0).toLowerCase()}${res.error.slice(1)} Fill the sections by hand.`);
@@ -334,6 +346,7 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
           pdf={draftPdf}
           onUploaded={onDraftUploaded}
           onRemove={() => {
+            if (draftPdf) deleteDraftItineraryPdf(draftPdf.url).catch(() => {});
             setDraftPdf(null);
             setFillNote(null);
           }}
