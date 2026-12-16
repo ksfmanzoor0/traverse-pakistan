@@ -6,7 +6,7 @@ const DRAFT_PREFIX = "custom-trips/drafts/";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Daily cleanup of quote PDFs uploaded on the New custom trip form but never
+ * Weekly (Sunday night) cleanup of quote PDFs uploaded on the New custom trip form but never
  * used: the admin left without creating the trip. Drafts a trip points at
  * are kept (createCustomTrip attaches the draft URL as-is).
  *
