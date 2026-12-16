@@ -18,7 +18,7 @@ declare global {
   }
 }
 
-export type BookingType = "tour" | "package" | "hotel" | "invitation";
+export type BookingType = "tour" | "package" | "hotel" | "invitation" | "custom_trip";
 
 interface ViewItemParams {
   itemId: string;

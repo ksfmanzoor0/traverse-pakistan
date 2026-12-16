@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
-export type BookingType = "tour" | "package" | "hotel" | "invitation";
+export type BookingType = "tour" | "package" | "hotel" | "invitation" | "custom";
 
 export interface UserBookingSummary {
   ref: string;
@@ -18,7 +18,7 @@ export interface UserBookingSummary {
 export async function getBookingsForUser(userId: string): Promise<UserBookingSummary[]> {
   const supabase = getSupabaseAdmin();
 
-  const [pkg, hotel, tour, invitation] = await Promise.all([
+  const [pkg, hotel, tour, invitation, custom] = await Promise.all([
     supabase
       .from("package_bookings")
       .select("booking_ref, package_slug, start_date, total_amount, booking_status, payment_status, created_at")
@@ -34,6 +34,10 @@ export async function getBookingsForUser(userId: string): Promise<UserBookingSum
     supabase
       .from("invitation_requests" as never)
       .select("ref, status, amount_pkr, arrival_date, embassy_city, created_at")
+      .eq("user_id", userId),
+    supabase
+      .from("custom_trips" as never)
+      .select("ref, title, start_date, total_amount, amount_paid, status, created_at")
       .eq("user_id", userId),
   ]);
 
@@ -101,6 +105,21 @@ export async function getBookingsForUser(userId: string): Promise<UserBookingSum
       amount: Number(raw.amount_pkr),
       status: statusToBooking[raw.status] ?? "pending",
       paymentStatus: statusToPayment[raw.status] ?? "pending",
+      createdAt: raw.created_at,
+    });
+  }
+
+  for (const raw of (custom.data as unknown as Array<{ ref: string; title: string; start_date: string | null; total_amount: number; amount_paid: number; status: string; created_at: string }>) ?? []) {
+    const total = Number(raw.total_amount);
+    const paid = Number(raw.amount_paid ?? 0);
+    list.push({
+      ref: raw.ref,
+      type: "custom",
+      title: raw.title,
+      date: raw.start_date,
+      amount: total,
+      status: raw.status === "cancelled" ? "cancelled" : raw.status === "completed" ? "completed" : paid > 0 ? "active" : "pending",
+      paymentStatus: paid >= total ? "paid" : paid > 0 ? "deposit_paid" : "pending",
       createdAt: raw.created_at,
     });
   }

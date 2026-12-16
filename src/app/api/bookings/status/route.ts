@@ -103,6 +103,40 @@ export async function GET(req: NextRequest) {
     return buildResponse(parentRef, Number(row.amount_pkr), status);
   }
 
+  if (parentRef.startsWith("CT-")) {
+    const { data, error } = await supabase
+      .from("custom_trips" as never)
+      .select("ref, payment_attempts, pending_charge_amount")
+      .eq("ref", parentRef)
+      .maybeSingle();
+    if (error || !data) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    const row = data as { ref: string; payment_attempts: number; pending_charge_amount: number | null };
+    const attempts = Number(row.payment_attempts ?? 0);
+    const amount = Number(row.pending_charge_amount ?? 0);
+    if (attempts <= 0) return buildResponse(parentRef, amount, "pending");
+
+    // A trip takes several payments, so "paid" means this particular
+    // attempt is already in the ledger, not that the trip is settled.
+    const alfaRef = await alfaRefFor(attempts);
+    const { data: recorded } = await supabase
+      .from("custom_trip_payments" as never)
+      .select("id")
+      .eq("alfa_txn_ref", alfaRef)
+      .maybeSingle();
+    if (recorded) return buildResponse(parentRef, amount, "paid");
+
+    const alfa = await checkAlfaIPN(alfaRef);
+    if (alfa.status === "paid") {
+      await markBooking(parentRef, true, alfa.amount, "polling", alfaRef);
+      return buildResponse(parentRef, amount, "paid");
+    }
+    if (alfa.status === "failed") {
+      await markBooking(parentRef, false, null, "polling", alfaRef);
+      return buildResponse(parentRef, amount, "failed");
+    }
+    return buildResponse(parentRef, amount, "pending");
+  }
+
   if (parentRef.startsWith("PKG-")) {
     const { data, error } = await supabase
       .from("package_bookings")

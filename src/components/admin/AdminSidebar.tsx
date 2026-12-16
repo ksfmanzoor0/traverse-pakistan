@@ -12,6 +12,7 @@ const NAV = [
   { href: "/admin/tourbookings", label: "Tour Bookings" },
   { href: "/admin/package-bookings", label: "Package Bookings" },
   { href: "/admin/hotel-bookings", label: "Hotel Bookings" },
+  { href: "/admin/custom-trips", label: "Custom Trips" },
   { href: "/admin/invitation-letters", label: "Invitation Letters" },
   { href: "/admin/destinations", label: "Destinations" },
   { href: "/admin/packages", label: "Packages" },

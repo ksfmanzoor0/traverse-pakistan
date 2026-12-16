@@ -100,6 +100,51 @@ export async function markBooking(
     return;
   }
 
+  if (bookingRef.startsWith("CT-")) {
+    // Custom trips keep every payment as a ledger row (website, bank, cash)
+    // and a trigger re-sums amount_paid, so a website charge is just one
+    // more row. alfa_txn_ref is UNIQUE there too, a second guard against
+    // duplicate IPN delivery.
+    const { data: tripRaw } = await supabase
+      .from("custom_trips" as never)
+      .select("pending_charge_amount")
+      .eq("ref", bookingRef)
+      .maybeSingle();
+    const trip = tripRaw as { pending_charge_amount: number | null } | null;
+    if (!trip || !isPaid) return;
+
+    const amount = amountCharged != null ? Math.round(Number(amountCharged)) : Number(trip.pending_charge_amount ?? 0);
+    if (!(amount > 0)) {
+      console.error(`[markBooking] ${bookingRef}: paid but no amount known, payment not recorded`);
+      return;
+    }
+
+    const { data: inserted, error: payErr } = await supabase
+      .from("custom_trip_payments" as never)
+      .insert({
+        trip_ref: bookingRef,
+        amount,
+        method: "website",
+        alfa_txn_ref: alfaTxnRef ?? null,
+        reference: alfaTxnRef ?? null,
+      } as never)
+      .select("id")
+      .single();
+    if (payErr) {
+      if (payErr.code !== "23505") console.error(`[markBooking] custom trip payment insert failed for ${bookingRef}:`, payErr);
+      return;
+    }
+
+    const paymentId = (inserted as { id: string }).id;
+    const { sendCustomTripReceipt } = await import("@/lib/email/sendCustomTripReceipt");
+    after(async () => {
+      try { await sendCustomTripReceipt(bookingRef, paymentId, { notifyTeam: true }); }
+      catch (err) { console.error(`[markBooking] custom trip receipt failed for ${bookingRef}:`, err); }
+    });
+    console.log(`[markBooking] ref=${bookingRef} (custom trip) source=${source} amount=${amount}`);
+    return;
+  }
+
   if (bookingRef.startsWith("PKG-")) {
     const { data: beforeRaw } = await supabase
       .from("package_bookings")

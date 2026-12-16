@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import { getWhatsAppUrl } from "@/lib/utils";
+import { bookingHref } from "@/lib/bookings/href";
 import { trackPurchase, trackPaymentFailed, type BookingType } from "@/lib/analytics/track";
 
 type PollState = "confirming" | "failed" | "processing" | "error";
@@ -13,6 +14,7 @@ function bookingMeta(ref: string): { label: string } {
   if (ref.startsWith("PKG-")) return { label: "package" };
   if (ref.startsWith("HTL-")) return { label: "hotel" };
   if (ref.startsWith("INV-")) return { label: "invitation letter" };
+  if (ref.startsWith("CT-")) return { label: "trip" };
   return { label: "tour" };
 }
 
@@ -57,7 +59,8 @@ function ReturnInner() {
             const bookingType: BookingType =
               nextRef.startsWith("PKG-") ? "package" :
               nextRef.startsWith("HTL-") ? "hotel" :
-              nextRef.startsWith("INV-") ? "invitation" : "tour";
+              nextRef.startsWith("INV-") ? "invitation" :
+              nextRef.startsWith("CT-") ? "custom_trip" : "tour";
             trackPurchase({
               bookingRef: nextRef,
               bookingType,
@@ -65,10 +68,7 @@ function ReturnInner() {
               totalAmount: data.amount ?? 0,
               amountPaid: data.amount ?? 0,
             });
-            const successPath = nextRef.startsWith("INV-")
-              ? `/invitation-letter/${nextRef}`
-              : `/bookings/${nextRef}`;
-            router.replace(successPath);
+            router.replace(bookingHref(nextRef));
           }
           return;
         }
@@ -76,7 +76,8 @@ function ReturnInner() {
           if (intervalRef.current) clearInterval(intervalRef.current);
           const bookingType: BookingType =
             nextRef.startsWith("PKG-") ? "package" :
-            nextRef.startsWith("HTL-") ? "hotel" : "tour";
+            nextRef.startsWith("HTL-") ? "hotel" :
+            nextRef.startsWith("CT-") ? "custom_trip" : "tour";
           trackPaymentFailed({ bookingRef: nextRef, bookingType });
           setState("failed");
           return;
@@ -160,7 +161,7 @@ function ReturnInner() {
           <p className="text-[13px] font-mono text-[var(--text-tertiary)]">{bookingRef}</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link
-              href={`/bookings/${bookingRef}`}
+              href={bookingHref(bookingRef)}
               className="inline-flex h-11 px-6 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--text-inverse)] text-[14px] font-semibold hover:bg-[var(--primary-hover)] transition-colors"
             >
               View my booking
@@ -194,7 +195,7 @@ function ReturnInner() {
         </div>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
-            href={`/bookings/${bookingRef}?payment=failed`}
+            href={`${bookingHref(bookingRef)}?payment=failed`}
             className="inline-flex h-11 px-6 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--text-inverse)] text-[14px] font-semibold hover:bg-[var(--primary-hover)] transition-colors"
           >
             Try Again

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { SearchWidget, type DestinationOption } from "./SearchWidget";
+import { HERO_IMAGE_QUALITY, HERO_IMAGE_SIZES } from "./hero-image";
 
 const MEDIA = "https://media.traversepakistan.com";
 
@@ -61,6 +62,8 @@ export function HeroSection({
               key={img.url}
               className="hero-slide absolute inset-0"
             >
+              {/* Fills the strip edge to edge (object-cover), as the original
+                  site did; the admin focal point picks which band shows. */}
               <Image
                 src={img.url}
                 alt={img.alt}
@@ -68,8 +71,8 @@ export function HeroSection({
                 priority={i === 0}
                 fetchPriority={i === 0 ? "high" : "low"}
                 loading={i === 0 ? "eager" : "lazy"}
-                sizes="(min-width: 1600px) 1600px, 100vw"
-                quality={i === 0 ? 75 : 55}
+                sizes={HERO_IMAGE_SIZES}
+                quality={HERO_IMAGE_QUALITY}
                 className="object-cover"
                 style={{ objectPosition: `center ${img.focalPoint ?? "center"}` }}
               />

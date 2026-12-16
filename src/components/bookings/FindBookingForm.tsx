@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { bookingHref } from "@/lib/bookings/href";
 
 function FindBookingInner() {
   const router = useRouter();
@@ -32,8 +33,7 @@ function FindBookingInner() {
       });
       const data = await res.json();
       if (data.granted) {
-        const href = ref.startsWith("INV-") ? `/invitation-letter/${ref}` : `/bookings/${ref}`;
-        router.replace(href);
+        router.replace(bookingHref(ref));
         return;
       }
       setError("We couldn't find a booking matching that reference and contact. Double-check both and try again.");
