@@ -86,3 +86,9 @@ alter table public.custom_trips
   add column if not exists rescheduled_from_start date,
   add column if not exists rescheduled_from_end date,
   add column if not exists reschedule_note text;
+
+-- 'active' = automatic (status follows payments and dates); the rest are
+-- admin overrides that the client sees as-is.
+alter table public.custom_trips drop constraint if exists custom_trips_status_check;
+alter table public.custom_trips add constraint custom_trips_status_check
+  check (status in ('active', 'tentative', 'confirmed', 'ongoing', 'completed', 'cancelled'));

@@ -40,7 +40,7 @@ const STAGE: Record<PaymentStage, { label: string; tone: string; note: string }>
 
 const PHASE: Record<TripPhase, { tone: string; icon: IconName; note: string }> = {
   tentative: { tone: "var(--warning)", icon: "calendar", note: "Your dates are held for you. Pay the advance to confirm the booking." },
-  confirmed: { tone: "var(--success)", icon: "calendar-check", note: "Your booking is confirmed. We are arranging hotels and transport." },
+  confirmed: { tone: "var(--success)", icon: "calendar-check", note: "Your booking is confirmed. We will share further details on WhatsApp or email." },
   ongoing: { tone: "var(--primary)", icon: "compass", note: "Your trip is under way. Message us on WhatsApp any time you need us." },
   completed: { tone: "var(--text-secondary)", icon: "star", note: "Thank you for travelling with Traverse Pakistan." },
   cancelled: { tone: "var(--error)", icon: "x", note: "This trip has been cancelled. If that is unexpected, please message us on WhatsApp." },
