@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { normalizeTrip, tripsTable } from "@/lib/custom-trips/server";
+import { normalizeTrip, TRIP_COLUMNS, tripsTable } from "@/lib/custom-trips/server";
 import { formatTripDates, paymentStage, type CustomTrip, type PaymentStage } from "@/lib/custom-trips/shared";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ function chipFor(t: CustomTrip) {
 
 async function fetchTrips(): Promise<CustomTrip[]> {
   const { data } = await tripsTable()
-    .select("ref, access_token, user_id, title, start_date, end_date, travellers, contact_name, contact_email, contact_phone, total_amount, advance_amount, amount_paid, status, inclusions, exclusions, itinerary_pdf_url, itinerary_pdf_name, notes, payment_attempts, created_at")
+    .select(TRIP_COLUMNS)
     .order("created_at", { ascending: false })
     .limit(300);
   return ((data as Array<Record<string, unknown>> | null) ?? []).map(normalizeTrip);

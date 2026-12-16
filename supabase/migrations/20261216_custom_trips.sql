@@ -76,3 +76,6 @@ for each row execute function public.custom_trips_sync_amount_paid();
 -- Service-role only. No policies: anon and authenticated keys see nothing.
 alter table public.custom_trips enable row level security;
 alter table public.custom_trip_payments enable row level security;
+
+-- Day-by-day plan shown on the client page: [{ "title": "...", "items": ["..."] }]
+alter table public.custom_trips add column if not exists itinerary jsonb not null default '[]'::jsonb;

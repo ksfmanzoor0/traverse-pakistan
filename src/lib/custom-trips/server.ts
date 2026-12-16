@@ -10,6 +10,7 @@ import {
   type CustomTrip,
   type CustomTripPayment,
   type CustomTripStatus,
+  type ItineraryDay,
   type PaymentMethod,
 } from "./shared";
 
@@ -23,8 +24,18 @@ export function tripPaymentsTable(): any {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const TRIP_COLUMNS =
-  "ref, access_token, user_id, title, start_date, end_date, travellers, contact_name, contact_email, contact_phone, total_amount, advance_amount, amount_paid, status, inclusions, exclusions, itinerary_pdf_url, itinerary_pdf_name, notes, payment_attempts, created_at";
+export const TRIP_COLUMNS =
+  "ref, access_token, user_id, title, start_date, end_date, travellers, contact_name, contact_email, contact_phone, total_amount, advance_amount, amount_paid, status, inclusions, exclusions, itinerary, itinerary_pdf_url, itinerary_pdf_name, notes, payment_attempts, created_at";
+
+function normalizeItinerary(raw: unknown): ItineraryDay[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((d) => ({
+      title: String((d as ItineraryDay)?.title ?? ""),
+      items: Array.isArray((d as ItineraryDay)?.items) ? (d as ItineraryDay).items.map(String) : [],
+    }))
+    .filter((d) => d.title || d.items.length > 0);
+}
 
 export function normalizeTrip(row: Record<string, unknown>): CustomTrip {
   return {
@@ -44,6 +55,7 @@ export function normalizeTrip(row: Record<string, unknown>): CustomTrip {
     status: (row.status as CustomTripStatus) ?? "active",
     inclusions: (row.inclusions as string[] | null) ?? [],
     exclusions: (row.exclusions as string[] | null) ?? [],
+    itinerary: normalizeItinerary(row.itinerary),
     itineraryPdfUrl: (row.itinerary_pdf_url as string | null) ?? null,
     itineraryPdfName: (row.itinerary_pdf_name as string | null) ?? null,
     notes: (row.notes as string | null) ?? null,

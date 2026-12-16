@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { STANDARD_EXCLUSIONS, STANDARD_INCLUSIONS, type CustomTrip } from "@/lib/custom-trips/shared";
+import { STANDARD_EXCLUSIONS, STANDARD_INCLUSIONS, type CustomTrip, type ItineraryDay } from "@/lib/custom-trips/shared";
 import { createCustomTrip, updateCustomTrip, type CustomTripInput } from "@/app/admin/custom-trips/actions";
 
 const inputCls =
@@ -26,7 +26,7 @@ function ListEditor({
   label: string;
   items: string[];
   onChange: (next: string[]) => void;
-  standard: string[];
+  standard?: string[];
   placeholder: string;
 }) {
   const [draft, setDraft] = useState("");
@@ -50,13 +50,15 @@ function ListEditor({
     <div>
       <div className="flex items-center justify-between mb-2">
         <span className={labelCls}>{label}</span>
-        <button
-          type="button"
-          onClick={() => onChange([...items, ...standard.filter((s) => !items.includes(s))])}
-          className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
-        >
-          Use standard list
-        </button>
+        {standard && (
+          <button
+            type="button"
+            onClick={() => onChange([...items, ...standard.filter((s) => !items.includes(s))])}
+            className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
+          >
+            Use standard list
+          </button>
+        )}
       </div>
       <ul className="space-y-2">
         {items.map((item, i) => (
@@ -100,6 +102,48 @@ function ListEditor({
   );
 }
 
+function DaysEditor({ days, onChange }: { days: ItineraryDay[]; onChange: (next: ItineraryDay[]) => void }) {
+  function update(i: number, patch: Partial<ItineraryDay>) {
+    onChange(days.map((d, k) => (k === i ? { ...d, ...patch } : d)));
+  }
+
+  return (
+    <div className="space-y-4">
+      {days.map((day, i) => (
+        <div key={i} className="rounded-[var(--radius-sm)] border border-[var(--border-default)] p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-bold text-[var(--text-primary)] shrink-0 w-14">Day {i + 1}</span>
+            <input
+              value={day.title}
+              onChange={(e) => update(i, { title: e.target.value })}
+              placeholder="Sukkur to Larkana via Mohen Jo Daro"
+              className={inputCls}
+              aria-label={`Day ${i + 1} title`}
+            />
+            <button
+              type="button"
+              onClick={() => onChange(days.filter((_, k) => k !== i))}
+              className="p-2 text-[var(--text-tertiary)] hover:text-[var(--error)]"
+              aria-label={`Remove day ${i + 1}`}
+            >
+              <Icon name="trash" size="sm" />
+            </button>
+          </div>
+          <ListEditor
+            label="Plan"
+            items={day.items}
+            onChange={(items) => update(i, { items })}
+            placeholder="08:30 am: Visit Faiz Mahal"
+          />
+        </div>
+      ))}
+      <Button type="button" variant="white" size="sm" onClick={() => onChange([...days, { title: "", items: [] }])}>
+        <Icon name="plus" size="sm" /> Add day
+      </Button>
+    </div>
+  );
+}
+
 export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -117,6 +161,7 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
   const [advance, setAdvance] = useState(trip ? String(trip.advanceAmount) : "");
   const [inclusions, setInclusions] = useState<string[]>(trip?.inclusions ?? STANDARD_INCLUSIONS);
   const [exclusions, setExclusions] = useState<string[]>(trip?.exclusions ?? STANDARD_EXCLUSIONS);
+  const [days, setDays] = useState<ItineraryDay[]>(trip?.itinerary ?? []);
   const [notes, setNotes] = useState(trip?.notes ?? "");
 
   const totalN = toInt(total);
@@ -138,6 +183,7 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
       advanceAmount: advanceN,
       inclusions: inclusions.map((s) => s.trim()).filter(Boolean),
       exclusions: exclusions.map((s) => s.trim()).filter(Boolean),
+      itinerary: days.map((d) => ({ title: d.title.trim(), items: d.items.map((s) => s.trim()).filter(Boolean) })),
       notes: notes.trim() || null,
     };
     startTransition(async () => {
@@ -214,6 +260,14 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
             Client pays PKR {advanceN.toLocaleString()} to confirm, then PKR {Math.max(0, totalN - advanceN).toLocaleString()} balance.
           </p>
         )}
+      </section>
+
+      <section className={sectionCls}>
+        <div>
+          <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Itinerary</h2>
+          <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Shown day by day on the client page. Upload the PDF on the right so they can also download it.</p>
+        </div>
+        <DaysEditor days={days} onChange={setDays} />
       </section>
 
       <section className={sectionCls}>

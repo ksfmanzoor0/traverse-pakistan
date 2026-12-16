@@ -35,6 +35,8 @@ export const STANDARD_EXCLUSIONS = [
   "Personal expenses such as laundry, tips, room service, telephone calls and mini-bar usage",
 ];
 
+export type ItineraryDay = { title: string; items: string[] };
+
 export type CustomTrip = {
   ref: string;
   accessToken: string;
@@ -52,6 +54,7 @@ export type CustomTrip = {
   status: CustomTripStatus;
   inclusions: string[];
   exclusions: string[];
+  itinerary: ItineraryDay[];
   itineraryPdfUrl: string | null;
   itineraryPdfName: string | null;
   notes: string | null;

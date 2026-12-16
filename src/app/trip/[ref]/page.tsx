@@ -45,6 +45,19 @@ function fmtDay(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
+// "07:00 am: Pick up from Sukkur" -> time + text, so times line up in a column.
+function splitTime(line: string): { time: string | null; text: string } {
+  const m = line.match(/^(\d{1,2}:\d{2}\s*[ap]\.?m\.?)\s*[:\-]\s*(.+)$/i);
+  return m ? { time: m[1].toLowerCase(), text: m[2] } : { time: null, text: line };
+}
+
+function dayDate(start: string | null, offset: number): string | null {
+  if (!start) return null;
+  const d = new Date(`${start}T00:00:00`);
+  d.setDate(d.getDate() + offset);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
 function Gate({ tripRef }: { tripRef: string }) {
   return (
     <div className="min-h-[60vh] flex items-center justify-center px-4">
@@ -190,8 +203,8 @@ export default async function CustomTripPage({
                     <Icon name="file-pdf" size="xl" color="var(--primary)" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h2 className="text-[16px] font-bold text-[var(--text-primary)]">Your itinerary</h2>
-                    <p className="text-[13px] text-[var(--text-secondary)]">Day-by-day plan, hotels and timings.</p>
+                    <h2 className="text-[16px] font-bold text-[var(--text-primary)]">Itinerary PDF</h2>
+                    <p className="text-[13px] text-[var(--text-secondary)]">The full itinerary with photos, to keep or print.</p>
                   </div>
                   <div className="flex gap-2">
                     <a
@@ -210,6 +223,44 @@ export default async function CustomTripPage({
                       <Icon name="download" size="sm" /> Download
                     </a>
                   </div>
+                </section>
+              )}
+
+              {trip.itinerary.length > 0 && (
+                <section>
+                  <h2 className="text-[20px] font-bold text-[var(--text-primary)]">Day by day</h2>
+                  <ol className="mt-5 space-y-6">
+                    {trip.itinerary.map((day, i) => {
+                      const date = dayDate(trip.startDate, i);
+                      return (
+                        <li key={i} className="grid grid-cols-[40px_minmax(0,1fr)] gap-4">
+                          <div className="flex flex-col items-center">
+                            <span className="w-10 h-10 rounded-[var(--radius-full)] bg-[var(--primary)] text-[var(--text-inverse)] flex items-center justify-center text-[14px] font-bold tabular-nums">
+                              {i + 1}
+                            </span>
+                            {i < trip.itinerary.length - 1 && <span className="flex-1 w-px bg-[var(--border-default)] mt-2" aria-hidden />}
+                          </div>
+                          <div className="pb-1 min-w-0">
+                            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                              Day {i + 1}{date ? ` · ${date}` : ""}
+                            </p>
+                            {day.title && <h3 className="mt-1 text-[17px] font-bold text-[var(--text-primary)]">{day.title}</h3>}
+                            <ul className="mt-3 space-y-2">
+                              {day.items.map((line, k) => {
+                                const { time, text } = splitTime(line);
+                                return (
+                                  <li key={k} className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 text-[14px] leading-relaxed">
+                                    <span className="text-[var(--text-tertiary)] tabular-nums">{time ?? ""}</span>
+                                    <span className="text-[var(--text-primary)]">{text}</span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
                 </section>
               )}
 

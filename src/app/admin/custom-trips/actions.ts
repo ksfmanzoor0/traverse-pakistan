@@ -33,6 +33,9 @@ const TripSchema = z
     advanceAmount: z.number().int("Use whole rupees").min(0),
     inclusions: z.array(z.string().trim().min(1).max(300)).max(40),
     exclusions: z.array(z.string().trim().min(1).max(300)).max(40),
+    itinerary: z
+      .array(z.object({ title: z.string().trim().max(120), items: z.array(z.string().trim().min(1).max(300)).max(40) }))
+      .max(60),
     notes: z.string().trim().max(4000).nullable(),
   })
   .refine((t) => t.advanceAmount <= t.totalAmount, { message: "Advance cannot be more than the total", path: ["advanceAmount"] })
@@ -53,6 +56,7 @@ function toRow(t: z.output<typeof TripSchema>) {
     advance_amount: t.advanceAmount,
     inclusions: t.inclusions,
     exclusions: t.exclusions,
+    itinerary: t.itinerary.filter((d) => d.title || d.items.length > 0),
     notes: t.notes || null,
   };
 }
