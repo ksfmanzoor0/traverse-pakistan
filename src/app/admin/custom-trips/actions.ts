@@ -72,15 +72,24 @@ function revalidateTrip(ref: string) {
   revalidatePath(`/trip/${ref}`);
 }
 
-export async function createCustomTrip(input: CustomTripInput): Promise<Result<{ ref: string }>> {
+export async function createCustomTrip(
+  input: CustomTripInput,
+  pdf?: { url: string; name: string } | null,
+): Promise<Result<{ ref: string }>> {
   await requireAdmin();
   const parsed = TripSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  if (pdf && !r2KeyFromUrl(pdf.url)?.startsWith(DRAFT_PREFIX)) return { ok: false, error: "Unexpected PDF location" };
 
   // Refs are random; retry on the rare collision with the unique index.
   for (let attempt = 0; attempt < 5; attempt++) {
     const ref = generateCustomTripRef();
-    const { error } = await tripsTable().insert({ ...toRow(parsed.data), ref, access_token: generateAccessToken() });
+    const { error } = await tripsTable().insert({
+      ...toRow(parsed.data),
+      ref,
+      access_token: generateAccessToken(),
+      ...(pdf ? { itinerary_pdf_url: pdf.url, itinerary_pdf_name: pdf.name.slice(0, 200) } : {}),
+    });
     if (!error) {
       // Rule 9: every booking provisions its auth user server-side.
       await stampBookingWithUser(ref);
@@ -235,6 +244,18 @@ export async function getItineraryUploadUrl(
   return { ok: true, uploadUrl: res.uploadUrl, publicUrl: res.publicUrl };
 }
 
+// A PDF picked on the New trip form, before the trip (and its ref) exists.
+// It stays under drafts/ and is attached by createCustomTrip.
+const DRAFT_PREFIX = "custom-trips/drafts/";
+
+export async function getDraftItineraryUploadUrl(size: number): Promise<Result<{ uploadUrl: string; publicUrl: string }>> {
+  await requireAdmin();
+  if (!(size > 0) || size > MAX_PDF_BYTES) return { ok: false, error: "PDF must be under 100 MB" };
+  const res = await presignR2Put(`${DRAFT_PREFIX}itinerary-${generateAccessToken()}.pdf`);
+  if (!res.ok || !res.uploadUrl || !res.publicUrl) return { ok: false, error: res.error ?? "Could not prepare upload" };
+  return { ok: true, uploadUrl: res.uploadUrl, publicUrl: res.publicUrl };
+}
+
 // Step 2: once the PUT succeeded, attach the file and drop the old one.
 export async function attachItineraryPdf(ref: string, publicUrl: string, fileName: string): Promise<Result> {
   await requireAdmin();
@@ -283,8 +304,19 @@ export async function readItineraryFromPdf(ref: string): Promise<Result<ParsedQu
   await requireAdmin();
   const trip = await fetchCustomTrip(ref);
   if (!trip?.itineraryPdfUrl) return { ok: false, error: "Upload the itinerary PDF first" };
+  return parsePdfAt(trip.itineraryPdfUrl, ref);
+}
+
+// Same as above for a draft PDF on the New trip form.
+export async function readItineraryFromDraftPdf(url: string): Promise<Result<ParsedQuote>> {
+  await requireAdmin();
+  if (!r2KeyFromUrl(url)?.startsWith(DRAFT_PREFIX)) return { ok: false, error: "Unexpected PDF location" };
+  return parsePdfAt(url, "draft");
+}
+
+async function parsePdfAt(url: string, label: string): Promise<Result<ParsedQuote>> {
   try {
-    const res = await fetch(trip.itineraryPdfUrl, { cache: "no-store" });
+    const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) return { ok: false, error: `Could not open the PDF (HTTP ${res.status})` };
     const parsed = await parseQuotePdf(new Uint8Array(await res.arrayBuffer()));
     if (parsed.itinerary.length === 0 && parsed.inclusions.length === 0 && parsed.exclusions.length === 0) {
@@ -292,7 +324,7 @@ export async function readItineraryFromPdf(ref: string): Promise<Result<ParsedQu
     }
     return { ok: true, ...parsed };
   } catch (err) {
-    console.error(`[custom-trips] PDF read failed for ${ref}:`, err);
+    console.error(`[custom-trips] PDF read failed for ${label}:`, err);
     return { ok: false, error: "Could not read this PDF" };
   }
 }
