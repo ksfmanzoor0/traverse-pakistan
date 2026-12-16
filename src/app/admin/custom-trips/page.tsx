@@ -1,20 +1,16 @@
 import Link from "next/link";
 import { normalizeTrip, TRIP_COLUMNS, tripsTable } from "@/lib/custom-trips/server";
-import { formatTripDates, paymentStage, type CustomTrip, type PaymentStage } from "@/lib/custom-trips/shared";
+import { formatTripDates, TRIP_PHASE_LABELS, tripPhase, type CustomTrip, type TripPhase } from "@/lib/custom-trips/shared";
 
 export const dynamic = "force-dynamic";
 
-const STAGE_CHIP: Record<PaymentStage, { label: string; cls: string }> = {
-  awaiting_advance: { label: "Awaiting advance", cls: "bg-[var(--warning)]/10 text-[var(--warning)]" },
-  confirmed: { label: "Advance paid", cls: "bg-[var(--primary)]/10 text-[var(--primary)]" },
-  paid: { label: "Fully paid", cls: "bg-[var(--success)]/10 text-[var(--success)]" },
+const PHASE_CHIP: Record<TripPhase, string> = {
+  tentative: "bg-[var(--warning)]/10 text-[var(--warning)]",
+  confirmed: "bg-[var(--success)]/10 text-[var(--success)]",
+  ongoing: "bg-[var(--primary)]/10 text-[var(--primary)]",
+  completed: "bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+  cancelled: "bg-[var(--error)]/10 text-[var(--error)]",
 };
-
-function chipFor(t: CustomTrip) {
-  if (t.status === "cancelled") return { label: "Cancelled", cls: "bg-[var(--error)]/10 text-[var(--error)]" };
-  if (t.status === "completed") return { label: "Completed", cls: "bg-[var(--bg-subtle)] text-[var(--text-secondary)]" };
-  return STAGE_CHIP[paymentStage(t)];
-}
 
 async function fetchTrips(): Promise<CustomTrip[]> {
   const { data } = await tripsTable()
@@ -60,7 +56,7 @@ export default async function AdminCustomTrips() {
           </thead>
           <tbody>
             {trips.map((t) => {
-              const chip = chipFor(t);
+              const phase = tripPhase(t);
               const balance = Math.max(0, t.totalAmount - t.amountPaid);
               return (
                 <tr key={t.ref} className="border-t border-[var(--border-default)]">
@@ -78,7 +74,7 @@ export default async function AdminCustomTrips() {
                     <div className="text-[12px] text-[var(--text-tertiary)]">{t.contactPhone}</div>
                   </td>
                   <td className="p-3">
-                    <span className={`inline-flex items-center px-2 py-1 rounded-[var(--radius-sm)] text-[12px] font-medium ${chip.cls}`}>{chip.label}</span>
+                    <span className={`inline-flex items-center px-2 py-1 rounded-[var(--radius-sm)] text-[12px] font-medium ${PHASE_CHIP[phase]}`}>{TRIP_PHASE_LABELS[phase]}</span>
                   </td>
                   <td className="p-3 text-right tabular-nums text-[var(--text-primary)]">{t.totalAmount.toLocaleString()}</td>
                   <td className="p-3 text-right tabular-nums text-[var(--text-primary)]">{t.amountPaid.toLocaleString()}</td>

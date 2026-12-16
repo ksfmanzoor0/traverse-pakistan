@@ -13,7 +13,7 @@ import {
   tripPaymentsTable,
   tripsTable,
 } from "@/lib/custom-trips/server";
-import { MANUAL_PAYMENT_METHODS, type CustomTripStatus } from "@/lib/custom-trips/shared";
+import { CUSTOM_TRIP_STATUSES, MANUAL_PAYMENT_METHODS, type CustomTripStatus } from "@/lib/custom-trips/shared";
 import { sendCustomTripReceipt } from "@/lib/email/sendCustomTripReceipt";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -115,8 +115,42 @@ export async function updateCustomTrip(ref: string, input: CustomTripInput): Pro
 
 export async function setCustomTripStatus(ref: string, status: CustomTripStatus): Promise<Result> {
   await requireAdmin();
-  if (!["active", "completed", "cancelled"].includes(status)) return { ok: false, error: "Invalid status" };
+  if (!CUSTOM_TRIP_STATUSES.includes(status)) return { ok: false, error: "Invalid status" };
   const { error } = await tripsTable().update({ status, updated_at: new Date().toISOString() }).eq("ref", ref);
+  if (error) return { ok: false, error: error.message };
+  revalidateTrip(ref);
+  return { ok: true };
+}
+
+const RescheduleSchema = z
+  .object({ startDate: isoDate, endDate: isoDate, note: z.string().trim().max(300).nullable() })
+  .refine((r) => r.endDate >= r.startDate, { message: "End date is before the start date", path: ["endDate"] });
+
+// Moves the trip to new dates and keeps the dates it moved from, so the
+// client page can say "Rescheduled from ...".
+export async function rescheduleCustomTrip(ref: string, input: z.input<typeof RescheduleSchema>): Promise<Result> {
+  await requireAdmin();
+  const parsed = RescheduleSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const trip = await fetchCustomTrip(ref);
+  if (!trip) return { ok: false, error: "Trip not found" };
+  if (trip.status === "cancelled") return { ok: false, error: "Set the status back from Cancelled before rescheduling" };
+  const { startDate, endDate, note } = parsed.data;
+  if (startDate === trip.startDate && endDate === (trip.endDate ?? trip.startDate)) {
+    return { ok: false, error: "Those are already the trip dates" };
+  }
+
+  const { error } = await tripsTable()
+    .update({
+      start_date: startDate,
+      end_date: endDate,
+      rescheduled_at: new Date().toISOString(),
+      rescheduled_from_start: trip.startDate,
+      rescheduled_from_end: trip.endDate,
+      reschedule_note: note || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("ref", ref);
   if (error) return { ok: false, error: error.message };
   revalidateTrip(ref);
   return { ok: true };

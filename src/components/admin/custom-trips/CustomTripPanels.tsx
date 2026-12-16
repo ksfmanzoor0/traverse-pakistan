@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import {
+  formatTripDates,
   MANUAL_PAYMENT_METHODS,
   nextDue,
+  TRIP_PHASE_LABELS,
+  tripPhase,
   PAYMENT_METHOD_LABELS,
   type CustomTrip,
   type CustomTripPayment,
@@ -21,6 +24,7 @@ import {
   recordCustomTripPayment,
   regenerateCustomTripLink,
   removeItineraryPdf,
+  rescheduleCustomTrip,
   setCustomTripStatus,
 } from "@/app/admin/custom-trips/actions";
 
@@ -316,7 +320,10 @@ export function PaymentsPanel({ trip, payments }: { trip: CustomTrip; payments: 
 }
 
 const STATUS_OPTIONS: { value: CustomTripStatus; label: string }[] = [
-  { value: "active", label: "Active" },
+  { value: "active", label: "Automatic" },
+  { value: "tentative", label: "Tentative" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "ongoing", label: "Ongoing" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
@@ -324,12 +331,33 @@ const STATUS_OPTIONS: { value: CustomTripStatus; label: string }[] = [
 export function StatusPanel({ trip }: { trip: CustomTrip }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [rescheduling, setRescheduling] = useState(false);
+  const [newStart, setNewStart] = useState(trip.startDate ?? "");
+  const [newEnd, setNewEnd] = useState(trip.endDate ?? trip.startDate ?? "");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const phase = tripPhase(trip);
 
   function change(status: CustomTripStatus) {
     if (status === "cancelled" && !confirm("Cancel this trip? The client will see it as cancelled and can no longer pay online.")) return;
     startTransition(async () => {
       const res = await setCustomTripStatus(trip.ref, status);
       if (!res.ok) alert(res.error);
+      router.refresh();
+    });
+  }
+
+  function reschedule(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    startTransition(async () => {
+      const res = await rescheduleCustomTrip(trip.ref, { startDate: newStart, endDate: newEnd || newStart, note: reason.trim() || null });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setRescheduling(false);
+      setReason("");
       router.refresh();
     });
   }
@@ -349,6 +377,14 @@ export function StatusPanel({ trip }: { trip: CustomTrip }) {
   return (
     <section className={panelCls}>
       <h2 className={headCls}>Status</h2>
+      <p className="text-[13px] text-[var(--text-secondary)] mb-3">
+        Client sees: <strong className="text-[var(--text-primary)]">{TRIP_PHASE_LABELS[phase]}</strong>
+        <span className="block text-[12px] text-[var(--text-tertiary)]">
+          {trip.status === "active"
+            ? "Automatic: Tentative until the advance is paid, Confirmed after, Ongoing during the dates, Completed after."
+            : "Set by admin, whatever has been paid. Choose Automatic to follow payments and dates again."}
+        </span>
+      </p>
       <div className="flex flex-wrap gap-2">
         {STATUS_OPTIONS.map((o) => (
           <button
@@ -366,6 +402,44 @@ export function StatusPanel({ trip }: { trip: CustomTrip }) {
           </button>
         ))}
       </div>
+
+      <div className="mt-4 pt-4 border-t border-[var(--border-default)]">
+        {trip.rescheduledAt && (
+          <p className="text-[12px] text-[var(--text-tertiary)] mb-2">
+            Rescheduled {new Date(trip.rescheduledAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+            {trip.rescheduledFromStart ? ` from ${formatTripDates(trip.rescheduledFromStart, trip.rescheduledFromEnd)}` : ""}
+            {trip.rescheduleNote ? `: ${trip.rescheduleNote}` : ""}
+          </p>
+        )}
+        {!rescheduling ? (
+          <Button type="button" variant="white" size="sm" onClick={() => setRescheduling(true)} disabled={trip.status === "cancelled"}>
+            <Icon name="calendar" size="sm" /> Reschedule
+          </Button>
+        ) : (
+          <form onSubmit={reschedule} className="space-y-3 p-4 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls} htmlFor="rs-start">New start</label>
+                <input id="rs-start" type="date" value={newStart} onChange={(e) => setNewStart(e.target.value)} required className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="rs-end">New end</label>
+                <input id="rs-end" type="date" value={newEnd} min={newStart || undefined} onChange={(e) => setNewEnd(e.target.value)} required className={inputCls} />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="rs-reason">Reason (client sees this)</label>
+              <input id="rs-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Moved at client's request" className={inputCls} />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="submit" variant="primary" size="sm" disabled={pending}>{pending ? "Saving..." : "Save new dates"}</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setRescheduling(false)}>Cancel</Button>
+              {error && <span className="text-[12px] text-[var(--error)]">{error}</span>}
+            </div>
+          </form>
+        )}
+      </div>
+
       {trip.amountPaid === 0 && (
         <button type="button" onClick={remove} disabled={pending} className="mt-4 text-[12px] text-[var(--error)] hover:underline">
           Delete trip
