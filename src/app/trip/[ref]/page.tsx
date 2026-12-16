@@ -136,64 +136,101 @@ export default async function CustomTripPage({
           )}
 
           <div className="mt-8 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-8 items-start">
-            <aside className="lg:order-2 lg:sticky lg:top-24 space-y-4">
-              <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-primary)] p-5 shadow-[var(--shadow-xs)]">
-                {!cancelled && (
+            <aside className="lg:order-2 lg:sticky lg:top-24">
+              <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-primary)] shadow-[var(--shadow-md)] overflow-hidden">
+                <header className="bg-[var(--primary-deep)] px-5 py-4 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--on-dark-secondary)]">Invoice</p>
+                    <p className="mt-1 text-[16px] font-mono font-bold text-[var(--on-dark)]">{trip.ref}</p>
+                    <p className="mt-0.5 text-[12px] text-[var(--on-dark-secondary)]">Issued {fmtDay(trip.createdAt.slice(0, 10))}</p>
+                  </div>
                   <span
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-full)] text-[12px] font-semibold uppercase tracking-wider"
-                    style={{ background: `color-mix(in srgb, ${stage.tone} 14%, transparent)`, color: stage.tone }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-full)] text-[11px] font-bold uppercase tracking-wider bg-[var(--bg-primary)]"
+                    style={{ color: cancelled ? "var(--error)" : stage.tone }}
                   >
-                    {paymentStage(trip) !== "awaiting_advance" && <Icon name="check" size="xs" />}
-                    {stage.label}
+                    {!cancelled && paymentStage(trip) !== "awaiting_advance" && <Icon name="check" size="xs" />}
+                    {cancelled ? "Cancelled" : stage.label}
                   </span>
-                )}
-                <dl className="mt-4 space-y-2 text-[14px] tabular-nums">
-                  <div className="flex justify-between"><dt className="text-[var(--text-tertiary)]">Trip total</dt><dd className="font-semibold text-[var(--text-primary)]">{pkr(trip.totalAmount)}</dd></div>
-                  {trip.advanceAmount > 0 && trip.advanceAmount < trip.totalAmount && (
-                    <div className="flex justify-between"><dt className="text-[var(--text-tertiary)]">Advance to confirm</dt><dd className="text-[var(--text-primary)]">{pkr(trip.advanceAmount)}</dd></div>
-                  )}
-                  <div className="flex justify-between"><dt className="text-[var(--text-tertiary)]">Paid so far</dt><dd className="font-semibold text-[var(--success)]">{pkr(trip.amountPaid)}</dd></div>
-                </dl>
-                <div className="mt-3 h-2 rounded-[var(--radius-full)] bg-[var(--bg-subtle)] overflow-hidden" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Paid">
-                  <div className="h-full rounded-[var(--radius-full)] bg-[var(--success)]" style={{ width: `${progress}%` }} />
-                </div>
-                <div className="mt-3 flex justify-between items-baseline">
-                  <span className="text-[14px] text-[var(--text-secondary)]">Balance</span>
-                  <span className="text-[22px] font-bold tabular-nums text-[var(--text-primary)]">{pkr(balance)}</span>
+                </header>
+
+                <div className="px-5 pt-4 pb-3 border-b border-[var(--border-default)]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">Billed to</p>
+                  <p className="mt-1 text-[14px] font-semibold text-[var(--text-primary)]">{trip.contactName}</p>
+                  {trip.contactEmail && <p className="text-[12px] text-[var(--text-secondary)] break-all">{trip.contactEmail}</p>}
                 </div>
 
-                {!cancelled && <p className="mt-3 text-[13px] text-[var(--text-secondary)] leading-relaxed">{stage.note}</p>}
+                <table className="w-full text-[13px] tabular-nums">
+                  <thead>
+                    <tr className="text-[11px] uppercase tracking-[0.1em] text-[var(--text-tertiary)]">
+                      <th className="text-left font-semibold px-5 pt-3 pb-2">Description</th>
+                      <th className="text-right font-semibold px-5 pt-3 pb-2">PKR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="align-top">
+                      <td className="px-5 py-2">
+                        <p className="font-semibold text-[var(--text-primary)]">{trip.title}</p>
+                        <p className="text-[12px] text-[var(--text-tertiary)]">
+                          {[dates, trip.travellers ? `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}` : null].filter(Boolean).join(" · ")}
+                        </p>
+                      </td>
+                      <td className="px-5 py-2 text-right font-semibold text-[var(--text-primary)] whitespace-nowrap">{trip.totalAmount.toLocaleString()}</td>
+                    </tr>
+                    {payments.map((p) => (
+                      <tr key={p.id} className="align-top">
+                        <td className="px-5 py-1.5">
+                          <p className="text-[var(--text-secondary)]">Payment received</p>
+                          <p className="text-[12px] text-[var(--text-tertiary)]">{PAYMENT_METHOD_LABELS[p.method]} · {fmtDay(p.paidOn)}</p>
+                        </td>
+                        <td className="px-5 py-1.5 text-right text-[var(--success)] whitespace-nowrap">-{p.amount.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
 
-                {due && (
-                  <div className="mt-4 space-y-2">
-                    <CustomTripPayButton
-                      tripRef={trip.ref}
-                      label={`Pay ${due.kind === "advance" ? "advance" : "balance"} ${pkr(due.amount)}`}
-                    />
-                    <p className="text-[12px] text-[var(--text-tertiary)] text-center">
-                      Secure card payment via Bank Alfalah. Prefer bank transfer?{" "}
-                      <a href={bankHelp} target="_blank" rel="noopener noreferrer" className="text-[var(--primary)] underline">Ask for details</a>
-                    </p>
+                <div className="mx-5 mt-2 pt-3 pb-4 border-t-2 border-[var(--text-primary)] space-y-1.5 tabular-nums">
+                  <div className="flex justify-between text-[13px]">
+                    <span className="text-[var(--text-tertiary)]">Total</span>
+                    <span className="text-[var(--text-primary)]">{pkr(trip.totalAmount)}</span>
+                  </div>
+                  <div className="flex justify-between text-[13px]">
+                    <span className="text-[var(--text-tertiary)]">Paid</span>
+                    <span className="text-[var(--success)]">{pkr(trip.amountPaid)}</span>
+                  </div>
+                  <div className="flex justify-between items-baseline pt-1">
+                    <span className="text-[14px] font-semibold text-[var(--text-primary)]">Balance due</span>
+                    <span className="text-[22px] font-bold text-[var(--text-primary)]">{pkr(balance)}</span>
+                  </div>
+                  <div className="h-1.5 mt-2 rounded-[var(--radius-full)] bg-[var(--bg-subtle)] overflow-hidden" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Paid">
+                    <div className="h-full rounded-[var(--radius-full)] bg-[var(--success)]" style={{ width: `${progress}%` }} />
+                  </div>
+                </div>
+
+                {(!cancelled || due) && (
+                  <div className="px-5 pb-5 space-y-3">
+                    {!cancelled && <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{stage.note}</p>}
+                    {due && (
+                      <>
+                        {trip.advanceAmount > 0 && trip.advanceAmount < trip.totalAmount && due.kind === "advance" && (
+                          <p className="text-[12px] text-[var(--text-tertiary)]">Advance to confirm: {pkr(trip.advanceAmount)}</p>
+                        )}
+                        <CustomTripPayButton
+                          tripRef={trip.ref}
+                          label={`Pay ${due.kind === "advance" ? "advance" : "balance"} ${pkr(due.amount)}`}
+                        />
+                        <p className="text-[12px] text-[var(--text-tertiary)] text-center">
+                          Secure card payment via Bank Alfalah. Prefer bank transfer?{" "}
+                          <a href={bankHelp} target="_blank" rel="noopener noreferrer" className="text-[var(--primary)] underline">Ask for details</a>
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
-              </section>
 
-              {payments.length > 0 && (
-                <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-primary)] p-5">
-                  <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)]">Payments received</h2>
-                  <ul className="mt-3 divide-y divide-[var(--border-default)]">
-                    {payments.map((p) => (
-                      <li key={p.id} className="py-2.5 flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-[14px] text-[var(--text-primary)]">{PAYMENT_METHOD_LABELS[p.method]}</p>
-                          <p className="text-[12px] text-[var(--text-tertiary)]">{fmtDay(p.paidOn)}</p>
-                        </div>
-                        <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">{pkr(p.amount)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+                <footer className="px-5 py-3 bg-[var(--bg-subtle)] text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+                  Traverse Pakistan · E-11/1, Islamabad · +92-321-6650670
+                </footer>
+              </section>
             </aside>
 
             <div className="lg:order-1 space-y-8 min-w-0">
