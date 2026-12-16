@@ -6,7 +6,8 @@ import { Icon } from "@/components/ui/Icon";
 import { CopyRefButton } from "@/components/invitation/CopyRefButton";
 import { CustomTripPayButton } from "@/components/custom-trips/CustomTripPayButton";
 import { canViewCustomTrip, fetchCustomTrip, fetchCustomTripPayments } from "@/lib/custom-trips/server";
-import { formatTripDates, nextDue, PAYMENT_METHOD_LABELS, paymentStage, type PaymentStage } from "@/lib/custom-trips/shared";
+import { formatTripDates, nextDue, PAYMENT_METHOD_LABELS, paymentStage, TRIP_PHASE_LABELS, tripPhase, type PaymentStage, type TripPhase } from "@/lib/custom-trips/shared";
+import type { IconName } from "@/components/ui/icon-map";
 import { getWhatsAppUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ const STAGE: Record<PaymentStage, { label: string; tone: string; note: string }>
     note: "Pay the advance to confirm your dates. We hold hotels and transport as soon as it lands.",
   },
   confirmed: {
-    label: "Confirmed",
+    label: "Advance paid",
     tone: "var(--success)",
     note: "Your trip is confirmed. Pay the balance any time before departure.",
   },
@@ -35,6 +36,14 @@ const STAGE: Record<PaymentStage, { label: string; tone: string; note: string }>
     tone: "var(--success)",
     note: "Your trip is fully paid. We look forward to hosting you.",
   },
+};
+
+const PHASE: Record<TripPhase, { tone: string; icon: IconName; note: string }> = {
+  tentative: { tone: "var(--warning)", icon: "calendar", note: "Your dates are held for you. Pay the advance to confirm the booking." },
+  confirmed: { tone: "var(--success)", icon: "calendar-check", note: "Your booking is confirmed. We are arranging hotels and transport." },
+  ongoing: { tone: "var(--primary)", icon: "compass", note: "Your trip is under way. Message us on WhatsApp any time you need us." },
+  completed: { tone: "var(--text-secondary)", icon: "star", note: "Thank you for travelling with Traverse Pakistan." },
+  cancelled: { tone: "var(--error)", icon: "x", note: "This trip has been cancelled. If that is unexpected, please message us on WhatsApp." },
 };
 
 function pkr(n: number) {
@@ -95,6 +104,8 @@ export default async function CustomTripPage({
   const payments = await fetchCustomTripPayments(trip.ref);
   const cancelled = trip.status === "cancelled";
   const stage = STAGE[paymentStage(trip)];
+  const phase = tripPhase(trip);
+  const phaseInfo = PHASE[phase];
   const due = cancelled ? null : nextDue(trip);
   const balance = Math.max(0, trip.totalAmount - trip.amountPaid);
   const progress = Math.min(100, Math.round((trip.amountPaid / trip.totalAmount) * 100));
@@ -124,11 +135,6 @@ export default async function CustomTripPage({
             </div>
           </header>
 
-          {cancelled && (
-            <div className="mt-6 p-4 rounded-[var(--radius-md)] border border-[var(--error)]/30 bg-[var(--error)]/5 text-[14px] text-[var(--text-primary)]">
-              This trip has been cancelled. If that is unexpected, please <a href={help} target="_blank" rel="noopener noreferrer" className="text-[var(--primary)] underline">message us on WhatsApp</a>.
-            </div>
-          )}
           {payment === "failed" && !cancelled && (
             <div className="mt-6 p-4 rounded-[var(--radius-md)] border border-[var(--warning)]/30 bg-[var(--warning)]/5 text-[14px] text-[var(--text-primary)]">
               Your last payment did not go through and you were not charged. You can try again below.
@@ -136,7 +142,34 @@ export default async function CustomTripPage({
           )}
 
           <div className="mt-8 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-8 items-start">
-            <aside className="lg:order-2 lg:sticky lg:top-24">
+            <aside className="lg:order-2 lg:sticky lg:top-24 space-y-3">
+              <section
+                className="rounded-[var(--radius-lg)] p-4 flex gap-3 items-start"
+                style={{
+                  background: `color-mix(in srgb, ${phaseInfo.tone} 10%, var(--bg-primary))`,
+                  border: `1px solid color-mix(in srgb, ${phaseInfo.tone} 30%, transparent)`,
+                }}
+                aria-label="Trip status"
+              >
+                <span
+                  className="w-10 h-10 shrink-0 rounded-[var(--radius-full)] flex items-center justify-center"
+                  style={{ background: `color-mix(in srgb, ${phaseInfo.tone} 18%, transparent)`, color: phaseInfo.tone }}
+                >
+                  <Icon name={phaseInfo.icon} size="lg" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">Trip status</p>
+                  <p className="text-[18px] font-bold leading-tight" style={{ color: phaseInfo.tone }}>{TRIP_PHASE_LABELS[phase]}</p>
+                  <p className="mt-1 text-[13px] text-[var(--text-secondary)] leading-relaxed">{phaseInfo.note}</p>
+                  {trip.rescheduledAt && trip.rescheduledFromStart && phase !== "cancelled" && (
+                    <p className="mt-2 text-[12px] text-[var(--text-secondary)]">
+                      <strong className="text-[var(--text-primary)]">Rescheduled</strong> from {formatTripDates(trip.rescheduledFromStart, trip.rescheduledFromEnd)} to {dates}
+                      {trip.rescheduleNote ? `. ${trip.rescheduleNote}` : ""}
+                    </p>
+                  )}
+                </div>
+              </section>
+
               <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-primary)] shadow-[var(--shadow-md)] overflow-hidden">
                 <header className="bg-[var(--primary-deep)] px-5 py-4 flex items-start justify-between gap-3">
                   <div>
@@ -206,24 +239,20 @@ export default async function CustomTripPage({
                   </div>
                 </div>
 
-                {(!cancelled || due) && (
+                {due && (
                   <div className="px-5 pb-5 space-y-3">
-                    {!cancelled && <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{stage.note}</p>}
-                    {due && (
-                      <>
-                        {trip.advanceAmount > 0 && trip.advanceAmount < trip.totalAmount && due.kind === "advance" && (
-                          <p className="text-[12px] text-[var(--text-tertiary)]">Advance to confirm: {pkr(trip.advanceAmount)}</p>
-                        )}
-                        <CustomTripPayButton
-                          tripRef={trip.ref}
-                          label={`Pay ${due.kind === "advance" ? "advance" : "balance"} ${pkr(due.amount)}`}
-                        />
-                        <p className="text-[12px] text-[var(--text-tertiary)] text-center">
-                          Secure card payment via Bank Alfalah. Prefer bank transfer?{" "}
-                          <a href={bankHelp} target="_blank" rel="noopener noreferrer" className="text-[var(--primary)] underline">Ask for details</a>
-                        </p>
-                      </>
+                    <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{stage.note}</p>
+                    {trip.advanceAmount > 0 && trip.advanceAmount < trip.totalAmount && due.kind === "advance" && (
+                      <p className="text-[12px] text-[var(--text-tertiary)]">Advance to confirm: {pkr(trip.advanceAmount)}</p>
                     )}
+                    <CustomTripPayButton
+                      tripRef={trip.ref}
+                      label={`Pay ${due.kind === "advance" ? "advance" : "balance"} ${pkr(due.amount)}`}
+                    />
+                    <p className="text-[12px] text-[var(--text-tertiary)] text-center">
+                      Secure card payment via Bank Alfalah. Prefer bank transfer?{" "}
+                      <a href={bankHelp} target="_blank" rel="noopener noreferrer" className="text-[var(--primary)] underline">Ask for details</a>
+                    </p>
                   </div>
                 )}
 

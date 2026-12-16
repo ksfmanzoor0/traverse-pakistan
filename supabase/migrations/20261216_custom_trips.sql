@@ -79,3 +79,10 @@ alter table public.custom_trip_payments enable row level security;
 
 -- Day-by-day plan shown on the client page: [{ "title": "...", "items": ["..."] }]
 alter table public.custom_trips add column if not exists itinerary jsonb not null default '[]'::jsonb;
+
+-- Reschedule history: the dates in force before the latest reschedule.
+alter table public.custom_trips
+  add column if not exists rescheduled_at timestamptz,
+  add column if not exists rescheduled_from_start date,
+  add column if not exists rescheduled_from_end date,
+  add column if not exists reschedule_note text;
