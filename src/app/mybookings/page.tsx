@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Container } from "@/components/ui/Container";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { getSupabaseServer } from "@/lib/supabase/server";
+import { bookingHref } from "@/lib/bookings/href";
 import { getBookingsForUser } from "@/lib/auth/getUserBookings";
 import { formatPrice } from "@/lib/utils";
 import { Icon } from "@/components/ui/Icon";
@@ -32,10 +33,6 @@ export default async function TripsPage() {
   }
 
   const bookings = await getBookingsForUser(user.id);
-
-  function bookingHref(ref: string): string {
-    return ref.startsWith("INV-") ? `/invitation-letter/${ref}` : `/bookings/${ref}`;
-  }
 
   // 1 booking → land directly on it
   if (bookings.length === 1) {
@@ -83,7 +80,7 @@ export default async function TripsPage() {
                 >
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
-                      {b.type === "hotel" ? "Hotel" : b.type === "package" ? "Package" : b.type === "invitation" ? "Invitation Letter" : "Tour"}
+                      {b.type === "hotel" ? "Hotel" : b.type === "package" ? "Package" : b.type === "invitation" ? "Invitation Letter" : b.type === "custom" ? "Custom Trip" : "Tour"}
                     </p>
                     <span
                       className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-[var(--radius-full)]"

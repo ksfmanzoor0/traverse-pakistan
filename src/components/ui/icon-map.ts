@@ -69,6 +69,13 @@ import {
   PencilSimple,
   AirplaneTilt,
   ForkKnife,
+  FilePdf,
+  DownloadSimple,
+  LinkSimple,
+  ArrowsClockwise,
+  Receipt,
+  Trash,
+  Plus,
 } from "@phosphor-icons/react/dist/ssr";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
@@ -143,6 +150,13 @@ export const iconMap = {
   edit: PencilSimple,
   airplane: AirplaneTilt,
   "fork-knife": ForkKnife,
+  "file-pdf": FilePdf,
+  download: DownloadSimple,
+  link: LinkSimple,
+  refresh: ArrowsClockwise,
+  receipt: Receipt,
+  trash: Trash,
+  plus: Plus,
 } satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof iconMap;

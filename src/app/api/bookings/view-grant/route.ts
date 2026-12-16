@@ -9,12 +9,13 @@ const schema = z.object({
   contact: z.string().min(3).max(120),
 });
 
-type BookingTable = "package_bookings" | "hotel_bookings" | "bookings" | "invitation_requests";
+type BookingTable = "package_bookings" | "hotel_bookings" | "bookings" | "invitation_requests" | "custom_trips";
 
 function tableFromRef(ref: string): BookingTable {
   if (ref.startsWith("PKG-")) return "package_bookings";
   if (ref.startsWith("HTL-")) return "hotel_bookings";
   if (ref.startsWith("INV-")) return "invitation_requests";
+  if (ref.startsWith("CT-")) return "custom_trips";
   return "bookings";
 }
 
@@ -34,6 +35,11 @@ async function fetchContact(table: BookingTable, ref: string): Promise<{ email: 
   }
   if (table === "invitation_requests") {
     const { data } = await supabase.from("invitation_requests" as never).select("contact_email, contact_phone").eq("ref", ref).maybeSingle();
+    const row = data as { contact_email: string | null; contact_phone: string | null } | null;
+    return row ? { email: row.contact_email, phone: row.contact_phone } : null;
+  }
+  if (table === "custom_trips") {
+    const { data } = await supabase.from("custom_trips" as never).select("contact_email, contact_phone").eq("ref", ref).maybeSingle();
     const row = data as { contact_email: string | null; contact_phone: string | null } | null;
     return row ? { email: row.contact_email, phone: row.contact_phone } : null;
   }

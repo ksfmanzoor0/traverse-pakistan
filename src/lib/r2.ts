@@ -66,6 +66,50 @@ async function awsSigV4Headers(
   return headers;
 }
 
+// Presigned PUT URL (SigV4 query signing) so the browser can upload a file
+// straight to R2. Used for files bigger than Vercel's 4.5 MB request cap.
+// Only `host` is signed, so the browser may send its own Content-Type.
+export async function presignR2Put(
+  key: string,
+  expiresSeconds = 600,
+): Promise<{ ok: boolean; uploadUrl?: string; publicUrl?: string; error?: string }> {
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKey = process.env.R2_ACCESS_KEY_ID;
+  const secretKey = process.env.R2_SECRET_ACCESS_KEY;
+  if (!endpoint || !accessKey || !secretKey) {
+    return { ok: false, error: "R2 credentials not configured" };
+  }
+  const url = new URL(`${endpoint}/${BUCKET}/${encodeURI(key)}`);
+  const now = new Date();
+  const datestamp = now.toISOString().slice(0, 10).replace(/-/g, "");
+  const amzdate = datestamp + "T" + now.toISOString().slice(11, 19).replace(/:/g, "") + "Z";
+  const credentialScope = `${datestamp}/auto/s3/aws4_request`;
+
+  url.searchParams.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+  url.searchParams.set("X-Amz-Credential", `${accessKey}/${credentialScope}`);
+  url.searchParams.set("X-Amz-Date", amzdate);
+  url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
+  url.searchParams.set("X-Amz-SignedHeaders", "host");
+  url.searchParams.sort();
+
+  // URLSearchParams encodes spaces as "+", SigV4 wants "%20".
+  const canonicalQuery = url.searchParams.toString().replace(/\+/g, "%20");
+  const canonicalRequest = ["PUT", url.pathname, canonicalQuery, `host:${url.hostname}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzdate}\n${credentialScope}\n${await sha256hex(canonicalRequest)}`;
+
+  const kDate = await hmac(new TextEncoder().encode("AWS4" + secretKey).buffer as ArrayBuffer, datestamp);
+  const kRegion = await hmac(kDate, "auto");
+  const kService = await hmac(kRegion, "s3");
+  const kSigning = await hmac(kService, "aws4_request");
+  const signature = hex(await hmac(kSigning, stringToSign));
+
+  return {
+    ok: true,
+    uploadUrl: `${url.origin}${url.pathname}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+    publicUrl: `${MEDIA_BASE}/${encodeURI(key)}`,
+  };
+}
+
 export async function putR2Marker(key: string): Promise<{ ok: boolean; error?: string }> {
   const endpoint = process.env.R2_ENDPOINT;
   const accessKey = process.env.R2_ACCESS_KEY_ID;

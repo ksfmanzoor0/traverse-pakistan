@@ -16,6 +16,7 @@ const KIND_FROM_TABLE = {
 
 export default async function BookingPage({ params }: Props) {
   const { ref } = await params;
+  if (ref.startsWith("CT-")) redirect(`/trip/${ref}`);
 
   const viewer = await requireBookingViewer(ref);
 
