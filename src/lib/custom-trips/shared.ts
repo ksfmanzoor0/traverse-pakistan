@@ -58,6 +58,10 @@ export type CustomTrip = {
   itineraryPdfUrl: string | null;
   itineraryPdfName: string | null;
   notes: string | null;
+  rescheduledAt: string | null;
+  rescheduledFromStart: string | null;
+  rescheduledFromEnd: string | null;
+  rescheduleNote: string | null;
   paymentAttempts: number;
   createdAt: string;
 };
@@ -90,6 +94,35 @@ export function nextDue(trip: Pick<CustomTrip, "amountPaid" | "advanceAmount" | 
   }
   return { kind: "balance", amount: balance };
 }
+
+// Today's date in Pakistan, as YYYY-MM-DD, so "ongoing" flips at local midnight.
+export function pakistanToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
+}
+
+export type TripPhase = "tentative" | "confirmed" | "ongoing" | "completed" | "cancelled";
+
+// What the client sees in the banner. Admin only sets cancelled/completed
+// by hand; everything else follows from payments and the trip dates.
+export function tripPhase(
+  trip: Pick<CustomTrip, "status" | "amountPaid" | "advanceAmount" | "totalAmount" | "startDate" | "endDate">,
+  today = pakistanToday(),
+): TripPhase {
+  if (trip.status === "cancelled") return "cancelled";
+  if (trip.status === "completed") return "completed";
+  const end = trip.endDate ?? trip.startDate;
+  if (end && today > end) return "completed";
+  if (trip.startDate && today >= trip.startDate) return "ongoing";
+  return paymentStage(trip) === "awaiting_advance" ? "tentative" : "confirmed";
+}
+
+export const TRIP_PHASE_LABELS: Record<TripPhase, string> = {
+  tentative: "Tentative",
+  confirmed: "Confirmed",
+  ongoing: "Ongoing",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
 
 export function tripPath(ref: string, token?: string): string {
   return token ? `/trip/${ref}?k=${encodeURIComponent(token)}` : `/trip/${ref}`;
