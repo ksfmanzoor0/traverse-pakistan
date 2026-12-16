@@ -3,7 +3,11 @@
 
 export const CUSTOM_TRIP_PREFIX = "CT-";
 
-export type CustomTripStatus = "active" | "completed" | "cancelled";
+// "active" = automatic: the client-facing phase follows payments and dates.
+// Any other value is an admin override shown to the client as-is.
+export type CustomTripStatus = "active" | TripPhase;
+
+export const CUSTOM_TRIP_STATUSES: CustomTripStatus[] = ["active", "tentative", "confirmed", "ongoing", "completed", "cancelled"];
 export type PaymentMethod = "website" | "bank" | "cash" | "alfa_link" | "other";
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -102,14 +106,13 @@ export function pakistanToday(): string {
 
 export type TripPhase = "tentative" | "confirmed" | "ongoing" | "completed" | "cancelled";
 
-// What the client sees in the banner. Admin only sets cancelled/completed
-// by hand; everything else follows from payments and the trip dates.
+// What the client sees in the banner: the admin override if one is set,
+// otherwise derived from payments and the trip dates.
 export function tripPhase(
   trip: Pick<CustomTrip, "status" | "amountPaid" | "advanceAmount" | "totalAmount" | "startDate" | "endDate">,
   today = pakistanToday(),
 ): TripPhase {
-  if (trip.status === "cancelled") return "cancelled";
-  if (trip.status === "completed") return "completed";
+  if (trip.status !== "active") return trip.status;
   const end = trip.endDate ?? trip.startDate;
   if (end && today > end) return "completed";
   if (trip.startDate && today >= trip.startDate) return "ongoing";

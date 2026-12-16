@@ -320,7 +320,10 @@ export function PaymentsPanel({ trip, payments }: { trip: CustomTrip; payments: 
 }
 
 const STATUS_OPTIONS: { value: CustomTripStatus; label: string }[] = [
-  { value: "active", label: "Active" },
+  { value: "active", label: "Automatic" },
+  { value: "tentative", label: "Tentative" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "ongoing", label: "Ongoing" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
@@ -376,7 +379,11 @@ export function StatusPanel({ trip }: { trip: CustomTrip }) {
       <h2 className={headCls}>Status</h2>
       <p className="text-[13px] text-[var(--text-secondary)] mb-3">
         Client sees: <strong className="text-[var(--text-primary)]">{TRIP_PHASE_LABELS[phase]}</strong>
-        <span className="block text-[12px] text-[var(--text-tertiary)]">Tentative until the advance is paid, Ongoing during the dates, Completed after. Cancel overrides all.</span>
+        <span className="block text-[12px] text-[var(--text-tertiary)]">
+          {trip.status === "active"
+            ? "Automatic: Tentative until the advance is paid, Confirmed after, Ongoing during the dates, Completed after."
+            : "Set by admin, whatever has been paid. Choose Automatic to follow payments and dates again."}
+        </span>
       </p>
       <div className="flex flex-wrap gap-2">
         {STATUS_OPTIONS.map((o) => (

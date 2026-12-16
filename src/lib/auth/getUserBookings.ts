@@ -118,7 +118,12 @@ export async function getBookingsForUser(userId: string): Promise<UserBookingSum
       title: raw.title,
       date: raw.start_date,
       amount: total,
-      status: raw.status === "cancelled" ? "cancelled" : raw.status === "completed" ? "completed" : paid > 0 ? "active" : "pending",
+      // Admin overrides win; "active" (automatic) follows payment.
+      status:
+        raw.status === "cancelled" || raw.status === "completed" ? raw.status
+        : raw.status === "confirmed" || raw.status === "ongoing" ? "active"
+        : raw.status === "tentative" ? "pending"
+        : paid > 0 ? "active" : "pending",
       paymentStatus: paid >= total ? "paid" : paid > 0 ? "deposit_paid" : "pending",
       createdAt: raw.created_at,
     });
