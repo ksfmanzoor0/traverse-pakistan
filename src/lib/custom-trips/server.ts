@@ -10,6 +10,7 @@ import {
   type CustomTrip,
   type CustomTripPayment,
   type CustomTripStatus,
+  type DownloadMode,
   type ItineraryDay,
   type PaymentMethod,
 } from "./shared";
@@ -25,7 +26,7 @@ export function tripPaymentsTable(): any {
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 export const TRIP_COLUMNS =
-  "ref, access_token, user_id, title, start_date, end_date, travellers, contact_name, contact_email, contact_phone, total_amount, advance_amount, amount_paid, status, inclusions, exclusions, itinerary, itinerary_pdf_url, itinerary_pdf_name, notes, payment_attempts, created_at, rescheduled_at, rescheduled_from_start, rescheduled_from_end, reschedule_note";
+  "ref, access_token, user_id, title, start_date, end_date, travellers, contact_name, contact_email, contact_phone, total_amount, advance_amount, amount_paid, status, inclusions, exclusions, itinerary, itinerary_pdf_url, itinerary_pdf_name, notes, payment_attempts, created_at, rescheduled_at, rescheduled_from_start, rescheduled_from_end, reschedule_note, download_mode";
 
 function normalizeItinerary(raw: unknown): ItineraryDay[] {
   if (!Array.isArray(raw)) return [];
@@ -63,6 +64,7 @@ export function normalizeTrip(row: Record<string, unknown>): CustomTrip {
     rescheduledFromStart: (row.rescheduled_from_start as string | null) ?? null,
     rescheduledFromEnd: (row.rescheduled_from_end as string | null) ?? null,
     rescheduleNote: (row.reschedule_note as string | null) ?? null,
+    downloadMode: (row.download_mode as DownloadMode | null) ?? "both",
     paymentAttempts: Number(row.payment_attempts ?? 0),
     createdAt: String(row.created_at),
   };
