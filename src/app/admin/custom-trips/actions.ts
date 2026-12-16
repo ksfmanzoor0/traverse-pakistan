@@ -13,7 +13,8 @@ import {
   tripPaymentsTable,
   tripsTable,
 } from "@/lib/custom-trips/server";
-import { CUSTOM_TRIP_STATUSES, MANUAL_PAYMENT_METHODS, type CustomTripStatus } from "@/lib/custom-trips/shared";
+import { CUSTOM_TRIP_STATUSES, MANUAL_PAYMENT_METHODS, type CustomTripStatus, type DownloadMode } from "@/lib/custom-trips/shared";
+import { parseQuotePdf, type ParsedQuote } from "@/lib/custom-trips/parseQuotePdf";
 import { sendCustomTripReceipt } from "@/lib/email/sendCustomTripReceipt";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -265,6 +266,35 @@ export async function removeItineraryPdf(ref: string): Promise<Result> {
   if (key) await deleteR2Object(key);
   revalidateTrip(ref);
   return { ok: true };
+}
+
+export async function setCustomTripDownloadMode(ref: string, mode: DownloadMode): Promise<Result> {
+  await requireAdmin();
+  if (!["both", "generated", "uploaded"].includes(mode)) return { ok: false, error: "Invalid option" };
+  const { error } = await tripsTable().update({ download_mode: mode, updated_at: new Date().toISOString() }).eq("ref", ref);
+  if (error) return { ok: false, error: error.message };
+  revalidateTrip(ref);
+  return { ok: true };
+}
+
+// Reads the uploaded quote PDF and returns its days and services. Nothing
+// is saved here: the form fills in and admin reviews before saving.
+export async function readItineraryFromPdf(ref: string): Promise<Result<ParsedQuote>> {
+  await requireAdmin();
+  const trip = await fetchCustomTrip(ref);
+  if (!trip?.itineraryPdfUrl) return { ok: false, error: "Upload the itinerary PDF first" };
+  try {
+    const res = await fetch(trip.itineraryPdfUrl, { cache: "no-store" });
+    if (!res.ok) return { ok: false, error: `Could not open the PDF (HTTP ${res.status})` };
+    const parsed = await parseQuotePdf(new Uint8Array(await res.arrayBuffer()));
+    if (parsed.itinerary.length === 0 && parsed.inclusions.length === 0 && parsed.exclusions.length === 0) {
+      return { ok: false, error: "No itinerary text found. The PDF may be images only." };
+    }
+    return { ok: true, ...parsed };
+  } catch (err) {
+    console.error(`[custom-trips] PDF read failed for ${ref}:`, err);
+    return { ok: false, error: "Could not read this PDF" };
+  }
 }
 
 // Only trips with no money against them can be deleted; anything paid gets

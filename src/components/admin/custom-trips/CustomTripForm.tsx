@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { STANDARD_EXCLUSIONS, STANDARD_INCLUSIONS, type CustomTrip, type ItineraryDay } from "@/lib/custom-trips/shared";
-import { createCustomTrip, updateCustomTrip, type CustomTripInput } from "@/app/admin/custom-trips/actions";
+import { createCustomTrip, readItineraryFromPdf, updateCustomTrip, type CustomTripInput } from "@/app/admin/custom-trips/actions";
 
 const inputCls =
   "w-full h-10 px-3 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-primary)] text-[14px] text-[var(--text-primary)]";
@@ -164,6 +164,27 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
   const [days, setDays] = useState<ItineraryDay[]>(trip?.itinerary ?? []);
   const [notes, setNotes] = useState(trip?.notes ?? "");
 
+  const [filling, setFilling] = useState(false);
+  const [fillNote, setFillNote] = useState<string | null>(null);
+
+  async function fillFromPdf() {
+    if (!trip) return;
+    const hasContent = days.length > 0 || inclusions.length > 0 || exclusions.length > 0;
+    if (hasContent && !confirm("Replace the itinerary and included / not included lists with what is in the PDF?")) return;
+    setFilling(true);
+    setFillNote(null);
+    const res = await readItineraryFromPdf(trip.ref);
+    setFilling(false);
+    if (!res.ok) {
+      setFillNote(res.error);
+      return;
+    }
+    if (res.itinerary.length > 0) setDays(res.itinerary);
+    if (res.inclusions.length > 0) setInclusions(res.inclusions);
+    if (res.exclusions.length > 0) setExclusions(res.exclusions);
+    setFillNote(`Filled ${res.itinerary.length} days, ${res.inclusions.length} included and ${res.exclusions.length} not included items from the PDF. Review them, add day titles, then Save changes.`);
+  }
+
   const totalN = toInt(total);
   const advanceN = toInt(advance);
 
@@ -263,10 +284,18 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
       </section>
 
       <section className={sectionCls}>
-        <div>
-          <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Itinerary</h2>
-          <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Shown day by day on the client page. Upload the PDF on the right so they can also download it.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Itinerary</h2>
+            <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Shown day by day on the client page and in the trip confirmation PDF.</p>
+          </div>
+          {trip?.itineraryPdfUrl && (
+            <Button type="button" variant="white" size="sm" onClick={fillFromPdf} disabled={filling}>
+              <Icon name="file-pdf" size="sm" /> {filling ? "Reading PDF..." : "Fill from PDF"}
+            </Button>
+          )}
         </div>
+        {fillNote && <p className="text-[12px] text-[var(--text-secondary)] p-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">{fillNote}</p>}
         <DaysEditor days={days} onChange={setDays} />
       </section>
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import {
+  DOWNLOAD_MODE_LABELS,
   formatTripDates,
   MANUAL_PAYMENT_METHODS,
   nextDue,
@@ -14,6 +15,7 @@ import {
   type CustomTrip,
   type CustomTripPayment,
   type CustomTripStatus,
+  type DownloadMode,
   type PaymentMethod,
 } from "@/lib/custom-trips/shared";
 import {
@@ -25,6 +27,7 @@ import {
   regenerateCustomTripLink,
   removeItineraryPdf,
   rescheduleCustomTrip,
+  setCustomTripDownloadMode,
   setCustomTripStatus,
 } from "@/app/admin/custom-trips/actions";
 
@@ -111,6 +114,14 @@ export function ItineraryPdfPanel({ trip }: { trip: CustomTrip }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  async function changeMode(mode: DownloadMode) {
+    setBusy(true);
+    const res = await setCustomTripDownloadMode(trip.ref, mode);
+    setBusy(false);
+    if (!res.ok) setError(res.error);
+    router.refresh();
+  }
+
   async function onFile(file: File) {
     setError(null);
     if (file.type !== "application/pdf") {
@@ -152,7 +163,31 @@ export function ItineraryPdfPanel({ trip }: { trip: CustomTrip }) {
 
   return (
     <section className={panelCls}>
-      <h2 className={headCls}>Itinerary PDF</h2>
+      <h2 className={headCls}>Client downloads</h2>
+      <div className="flex flex-wrap gap-2 mb-2" role="radiogroup" aria-label="Client downloads">
+        {(Object.keys(DOWNLOAD_MODE_LABELS) as DownloadMode[]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={trip.downloadMode === m}
+            disabled={busy || trip.downloadMode === m}
+            onClick={() => changeMode(m)}
+            className={`h-8 px-3 rounded-[var(--radius-full)] text-[12px] font-semibold border transition-colors ${
+              trip.downloadMode === m
+                ? "bg-[var(--primary)] border-[var(--primary)] text-[var(--text-inverse)]"
+                : "border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            }`}
+          >
+            {DOWNLOAD_MODE_LABELS[m]}
+          </button>
+        ))}
+      </div>
+      <p className="text-[12px] text-[var(--text-tertiary)] mb-4">
+        The trip confirmation PDF is generated from this page (invoice, itinerary, services). The uploaded PDF is your brochure with photos.
+        {trip.downloadMode === "uploaded" && !trip.itineraryPdfUrl ? " No PDF uploaded yet, so the client gets the trip confirmation for now." : ""}
+      </p>
+      <h3 className="text-[13px] font-semibold text-[var(--text-primary)] mb-2">Uploaded brochure</h3>
       {trip.itineraryPdfUrl ? (
         <div className="flex items-center gap-3 p-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">
           <Icon name="file-pdf" size="lg" color="var(--error)" />

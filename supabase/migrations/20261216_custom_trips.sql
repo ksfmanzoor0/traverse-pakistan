@@ -92,3 +92,8 @@ alter table public.custom_trips
 alter table public.custom_trips drop constraint if exists custom_trips_status_check;
 alter table public.custom_trips add constraint custom_trips_status_check
   check (status in ('active', 'tentative', 'confirmed', 'ongoing', 'completed', 'cancelled'));
+
+-- Which PDFs the client can download: the generated trip confirmation,
+-- the uploaded brochure, or both (brochure only shows when one exists).
+alter table public.custom_trips add column if not exists download_mode text not null default 'both'
+  check (download_mode in ('both', 'generated', 'uploaded'));

@@ -6,7 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 import { CopyRefButton } from "@/components/invitation/CopyRefButton";
 import { CustomTripPayButton } from "@/components/custom-trips/CustomTripPayButton";
 import { canViewCustomTrip, fetchCustomTrip, fetchCustomTripPayments } from "@/lib/custom-trips/server";
-import { formatTripDates, nextDue, PAYMENT_METHOD_LABELS, paymentStage, TRIP_PHASE_LABELS, tripPhase, type PaymentStage, type TripPhase } from "@/lib/custom-trips/shared";
+import { clientDownloads, formatTripDates, nextDue, PAYMENT_METHOD_LABELS, paymentStage, TRIP_PHASE_LABELS, tripPhase, type PaymentStage, type TripPhase } from "@/lib/custom-trips/shared";
 import type { IconName } from "@/components/ui/icon-map";
 import { getWhatsAppUrl } from "@/lib/utils";
 
@@ -67,6 +67,41 @@ function dayDate(start: string | null, offset: number): string | null {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 }
 
+function DownloadRow({ title, description, href, viewHref, fileName }: { title: string; description: string; href: string; viewHref?: string; fileName?: string }) {
+  return (
+    <li className="flex flex-col sm:flex-row sm:items-center gap-3 p-3">
+      <div className="flex items-center gap-3 flex-1 min-w-0">
+        <span className="w-11 h-11 shrink-0 rounded-[var(--radius-md)] bg-[var(--bg-primary)] flex items-center justify-center">
+          <Icon name="file-pdf" size="lg" color="var(--primary)" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[15px] font-bold text-[var(--text-primary)]">{title}</p>
+          <p className="text-[13px] text-[var(--text-secondary)]">{description}</p>
+        </div>
+      </div>
+      <div className="flex gap-2 sm:shrink-0">
+        {viewHref && (
+          <a
+            href={viewHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 px-4 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-primary)] text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+          >
+            <Icon name="eye" size="sm" /> View
+          </a>
+        )}
+        <a
+          href={href}
+          download={fileName ?? true}
+          className="inline-flex h-10 px-4 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--text-inverse)] text-[14px] font-semibold hover:bg-[var(--primary-hover)] transition-colors"
+        >
+          <Icon name="download" size="sm" /> Download
+        </a>
+      </div>
+    </li>
+  );
+}
+
 function Gate({ tripRef }: { tripRef: string }) {
   return (
     <div className="min-h-[60vh] flex items-center justify-center px-4">
@@ -106,6 +141,7 @@ export default async function CustomTripPage({
   const stage = STAGE[paymentStage(trip)];
   const phase = tripPhase(trip);
   const phaseInfo = PHASE[phase];
+  const downloads = clientDownloads(trip);
   const due = cancelled ? null : nextDue(trip);
   const balance = Math.max(0, trip.totalAmount - trip.amountPaid);
   const progress = Math.min(100, Math.round((trip.amountPaid / trip.totalAmount) * 100));
@@ -263,32 +299,27 @@ export default async function CustomTripPage({
             </aside>
 
             <div className="lg:order-1 space-y-8 min-w-0">
-              {trip.itineraryPdfUrl && (
-                <section className="flex flex-col sm:flex-row sm:items-center gap-4 p-5 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)]">
-                  <div className="w-12 h-12 shrink-0 rounded-[var(--radius-md)] bg-[var(--bg-primary)] flex items-center justify-center">
-                    <Icon name="file-pdf" size="xl" color="var(--primary)" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h2 className="text-[16px] font-bold text-[var(--text-primary)]">Itinerary PDF</h2>
-                    <p className="text-[13px] text-[var(--text-secondary)]">The full itinerary with photos, to keep or print.</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <a
-                      href={trip.itineraryPdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-10 px-4 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--text-inverse)] text-[14px] font-semibold hover:bg-[var(--primary-hover)] transition-colors"
-                    >
-                      <Icon name="eye" size="sm" /> View
-                    </a>
-                    <a
-                      href={trip.itineraryPdfUrl}
-                      download={trip.itineraryPdfName ?? `${trip.ref}-itinerary.pdf`}
-                      className="inline-flex h-10 px-4 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-primary)] text-[14px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-                    >
-                      <Icon name="download" size="sm" /> Download
-                    </a>
-                  </div>
+              {(downloads.generated || downloads.uploaded) && (
+                <section className="rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] p-2">
+                  <h2 className="sr-only">Downloads</h2>
+                  <ul className="divide-y divide-[var(--border-default)]">
+                    {downloads.generated && (
+                      <DownloadRow
+                        title="Trip confirmation"
+                        description="Invoice, payments, day-by-day plan and services. Always up to date."
+                        href={`/trip/${trip.ref}/pdf${k ? `?k=${encodeURIComponent(k)}` : ""}`}
+                      />
+                    )}
+                    {downloads.uploaded && trip.itineraryPdfUrl && (
+                      <DownloadRow
+                        title="Itinerary brochure"
+                        description="The full itinerary with photos, as we shared it with you."
+                        href={trip.itineraryPdfUrl}
+                        viewHref={trip.itineraryPdfUrl}
+                        fileName={trip.itineraryPdfName ?? `${trip.ref}-itinerary.pdf`}
+                      />
+                    )}
+                  </ul>
                 </section>
               )}
 
