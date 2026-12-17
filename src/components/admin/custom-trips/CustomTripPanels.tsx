@@ -141,7 +141,7 @@ export function ItineraryPdfPanel({ trip }: { trip: CustomTrip }) {
       setStatus("Saving...");
       const attached = await attachItineraryPdf(trip.ref, signed.publicUrl, file.name);
       if (!attached.ok) throw new Error(attached.error);
-      setStatus(null);
+      setStatus("PDF attached. To update the itinerary and services from it, use Fill from PDF in the Itinerary section, then Save changes.");
       router.refresh();
     } catch (err) {
       setStatus(null);
