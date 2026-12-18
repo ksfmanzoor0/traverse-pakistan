@@ -1,49 +1,42 @@
-import DOMPurify from "isomorphic-dompurify";
+import sanitizeHtml from "sanitize-html";
 
 // Sanitize HTML from the blog editor (TipTap output) before rendering with
 // dangerouslySetInnerHTML. Allowlist covers standard rich text + YouTube and
 // Instagram iframe embeds (added in the TipTap step).
-// Iframes are allowed only for youtube-nocookie.com, youtube.com, and
-// instagram.com hosts — checked via ADD_URI_SAFE_ATTR + a hook below.
-const CONFIG: Parameters<typeof DOMPurify.sanitize>[1] = {
-  ADD_TAGS: ["iframe"],
-  ADD_ATTR: [
-    "allow",
-    "allowfullscreen",
-    "frameborder",
-    "scrolling",
-    "target",
-    "rel",
+// Uses sanitize-html (pure JS parser) rather than DOMPurify + jsdom: jsdom's
+// ESM dependencies fail to load in the Vercel runtime, which 500'd every blog
+// page rendered on demand (unknown slugs, posts published after a deploy).
+const OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: [
+    ...sanitizeHtml.defaults.allowedTags,
+    "img",
+    "iframe",
+    "h1",
+    "h2",
   ],
-  ALLOWED_URI_REGEXP:
-    /^(?:(?:https?|mailto|tel):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
+  allowedAttributes: {
+    a: ["href", "name", "target", "rel"],
+    img: ["src", "srcset", "alt", "title", "width", "height", "loading", "class"],
+    iframe: ["src", "width", "height", "allow", "allowfullscreen", "frameborder", "scrolling", "title"],
+  },
+  allowedSchemes: ["http", "https", "mailto", "tel"],
+  allowedSchemesAppliedToAttributes: ["href", "src"],
+  allowProtocolRelative: false,
+  // Iframes only for YouTube and Instagram embeds; anything else is dropped.
+  allowedIframeHostnames: [
+    "www.youtube.com",
+    "youtube.com",
+    "www.youtube-nocookie.com",
+    "youtube-nocookie.com",
+    "www.instagram.com",
+    "instagram.com",
+  ],
 };
-
-const IFRAME_ALLOWED_HOSTS = new Set([
-  "www.youtube.com",
-  "youtube.com",
-  "www.youtube-nocookie.com",
-  "youtube-nocookie.com",
-  "www.instagram.com",
-  "instagram.com",
-]);
-
-DOMPurify.addHook("uponSanitizeElement", (node, data) => {
-  if (data.tagName !== "iframe") return;
-  const el = node as unknown as Element;
-  const src = el.getAttribute("src") ?? "";
-  try {
-    const u = new URL(src);
-    if (!IFRAME_ALLOWED_HOSTS.has(u.hostname)) el.remove();
-  } catch {
-    el.remove();
-  }
-});
 
 export function sanitizeBlogHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";
   try {
-    return DOMPurify.sanitize(html, CONFIG) as unknown as string;
+    return sanitizeHtml(html, OPTIONS);
   } catch (err) {
     // Never 500 the page for a bad section; log so we can see it in Vercel.
     console.error("[sanitizeBlogHtml] threw on input:", {
