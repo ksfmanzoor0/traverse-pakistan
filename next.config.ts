@@ -13,6 +13,11 @@ const repoBasePath = process.env.GITHUB_PAGES_BASE_PATH ?? "/traverse-pakistan";
 
 const nextConfig: NextConfig = {
 
+  // jsdom (pulled in by isomorphic-dompurify for blog HTML) reads its own
+  // files at runtime and breaks when bundled, so blog pages rendered on
+  // demand (unknown slugs, newly published posts) returned 500 on Vercel.
+  serverExternalPackages: ["isomorphic-dompurify", "jsdom"],
+
   // Admin cover/image uploads post base64 payloads via server actions;
   // the default 1 MB cap chokes on anything over ~700 KB of image.
   experimental: {
