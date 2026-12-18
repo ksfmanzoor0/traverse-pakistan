@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = { node: process.version };
   try {
     const m = await import("@/lib/blog/sanitize");
     out.sanitize = m.sanitizeBlogHtml("<p>ok</p>");
