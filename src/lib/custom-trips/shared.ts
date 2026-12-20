@@ -41,6 +41,23 @@ export const STANDARD_EXCLUSIONS = [
 
 export type ItineraryDay = { title: string; items: string[] };
 
+export type DownloadMode = "both" | "generated" | "uploaded";
+
+export const DOWNLOAD_MODE_LABELS: Record<DownloadMode, string> = {
+  both: "Both",
+  generated: "Trip confirmation only",
+  uploaded: "Uploaded PDF only",
+};
+
+// Which downloads the client page offers. An "uploaded only" trip with no
+// upload falls back to the generated PDF so there is always something.
+export function clientDownloads(trip: Pick<CustomTrip, "downloadMode" | "itineraryPdfUrl">): { generated: boolean; uploaded: boolean } {
+  const hasUpload = !!trip.itineraryPdfUrl;
+  if (trip.downloadMode === "generated") return { generated: true, uploaded: false };
+  if (trip.downloadMode === "uploaded") return { generated: !hasUpload, uploaded: hasUpload };
+  return { generated: true, uploaded: hasUpload };
+}
+
 export type CustomTrip = {
   ref: string;
   accessToken: string;
@@ -61,6 +78,7 @@ export type CustomTrip = {
   itinerary: ItineraryDay[];
   itineraryPdfUrl: string | null;
   itineraryPdfName: string | null;
+  downloadMode: DownloadMode;
   notes: string | null;
   rescheduledAt: string | null;
   rescheduledFromStart: string | null;

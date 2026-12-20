@@ -1,16 +1,33 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { STANDARD_EXCLUSIONS, STANDARD_INCLUSIONS, type CustomTrip, type ItineraryDay } from "@/lib/custom-trips/shared";
-import { createCustomTrip, updateCustomTrip, type CustomTripInput } from "@/app/admin/custom-trips/actions";
+import {
+  createCustomTrip,
+  deleteDraftItineraryPdf,
+  getDraftItineraryUploadUrl,
+  readItineraryFromDraftPdf,
+  readItineraryFromPdf,
+  updateCustomTrip,
+  type CustomTripInput,
+} from "@/app/admin/custom-trips/actions";
 
 const inputCls =
   "w-full h-10 px-3 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-primary)] text-[14px] text-[var(--text-primary)]";
 const labelCls = "block text-[12px] font-semibold text-[var(--text-tertiary)] mb-1";
 const sectionCls = "rounded-[var(--radius-md)] border border-[var(--border-default)] p-5 space-y-4";
+
+function titleFromFileName(name: string): string {
+  return name
+    .replace(/\.pdf$/i, "")
+    .replace(/[_]+/g, " ")
+    .replace(/\s*(copy|-\s*\d+)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function toInt(v: string): number {
   return Math.round(Number(v.replace(/,/g, "")) || 0);
@@ -144,6 +161,90 @@ function DaysEditor({ days, onChange }: { days: ItineraryDay[]; onChange: (next:
   );
 }
 
+// New trips only: upload the quote PDF first and let it fill the form.
+function QuotePdfDrop({
+  pdf,
+  onUploaded,
+  onRemove,
+}: {
+  pdf: { url: string; name: string } | null;
+  onUploaded: (pdf: { url: string; name: string }) => Promise<void>;
+  onRemove: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  async function handle(file: File) {
+    setError(null);
+    if (file.type !== "application/pdf") {
+      setError("Choose a PDF file");
+      return;
+    }
+    try {
+      setStatus("Preparing upload...");
+      const signed = await getDraftItineraryUploadUrl(file.size);
+      if (!signed.ok) throw new Error(signed.error);
+      setStatus(`Uploading ${(file.size / 1024 / 1024).toFixed(1)} MB...`);
+      const put = await fetch(signed.uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": "application/pdf" } });
+      if (!put.ok) throw new Error(`Upload failed (HTTP ${put.status})`);
+      setStatus("Reading itinerary...");
+      await onUploaded({ url: signed.publicUrl, name: file.name });
+      setStatus(null);
+    } catch (err) {
+      setStatus(null);
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  return (
+    <section className={sectionCls}>
+      <div>
+        <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Quote PDF</h2>
+        <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Upload the quote you sent on WhatsApp. The itinerary and services fill in below for you to check.</p>
+      </div>
+      {pdf ? (
+        <div className="flex items-center gap-3 p-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">
+          <Icon name="file-pdf" size="lg" color="var(--primary)" />
+          <span className="text-[13px] text-[var(--text-primary)] truncate flex-1">{pdf.name}</span>
+          <button type="button" onClick={onRemove} className="p-1 text-[var(--text-tertiary)] hover:text-[var(--error)]" aria-label="Remove PDF">
+            <Icon name="trash" size="sm" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) handle(f);
+          }}
+          disabled={!!status}
+          className={`w-full flex flex-col items-center gap-2 py-8 rounded-[var(--radius-md)] border-2 border-dashed transition-colors ${
+            dragging ? "border-[var(--primary)] bg-[var(--primary)]/5" : "border-[var(--border-default)] hover:border-[var(--primary)]"
+          }`}
+        >
+          <Icon name="file-pdf" size="xl" color="var(--primary)" />
+          <span className="text-[14px] font-semibold text-[var(--text-primary)]">{status ?? "Drop the quote PDF here or click to choose"}</span>
+          <span className="text-[12px] text-[var(--text-tertiary)]">Optional. You can also fill everything by hand.</span>
+        </button>
+      )}
+      <input ref={fileRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && handle(e.target.files[0])} />
+      {error && <p className="text-[12px] text-[var(--error)]">{error}</p>}
+    </section>
+  );
+}
+
 export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -163,6 +264,43 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
   const [exclusions, setExclusions] = useState<string[]>(trip?.exclusions ?? STANDARD_EXCLUSIONS);
   const [days, setDays] = useState<ItineraryDay[]>(trip?.itinerary ?? []);
   const [notes, setNotes] = useState(trip?.notes ?? "");
+
+  const [draftPdf, setDraftPdf] = useState<{ url: string; name: string } | null>(null);
+  const [filling, setFilling] = useState(false);
+  const [fillNote, setFillNote] = useState<string | null>(null);
+
+  async function fillFromPdf() {
+    if (!trip) return;
+    const hasContent = days.length > 0 || inclusions.length > 0 || exclusions.length > 0;
+    if (hasContent && !confirm("Replace the itinerary and included / not included lists with what is in the PDF?")) return;
+    setFilling(true);
+    setFillNote(null);
+    const res = await readItineraryFromPdf(trip.ref);
+    setFilling(false);
+    if (!res.ok) {
+      setFillNote(res.error);
+      return;
+    }
+    if (res.itinerary.length > 0) setDays(res.itinerary);
+    if (res.inclusions.length > 0) setInclusions(res.inclusions);
+    if (res.exclusions.length > 0) setExclusions(res.exclusions);
+    setFillNote(`Filled ${res.itinerary.length} days, ${res.inclusions.length} included and ${res.exclusions.length} not included items from the PDF. Review them, add day titles, then Save changes.`);
+  }
+
+  async function onDraftUploaded(pdf: { url: string; name: string }) {
+    setDraftPdf(pdf);
+    // The quote's file name is the trip title ("6 Day Hunza Skardu Spring Flight Isl.pdf").
+    if (!title.trim()) setTitle(titleFromFileName(pdf.name));
+    const res = await readItineraryFromDraftPdf(pdf.url);
+    if (!res.ok) {
+      setFillNote(`PDF attached, but ${res.error.charAt(0).toLowerCase()}${res.error.slice(1)} Fill the sections by hand.`);
+      return;
+    }
+    if (res.itinerary.length > 0) setDays(res.itinerary);
+    if (res.inclusions.length > 0) setInclusions(res.inclusions);
+    if (res.exclusions.length > 0) setExclusions(res.exclusions);
+    setFillNote(`Filled ${res.itinerary.length} days, ${res.inclusions.length} included and ${res.exclusions.length} not included items from the PDF. Add day titles and check them before creating the trip.`);
+  }
 
   const totalN = toInt(total);
   const advanceN = toInt(advance);
@@ -187,7 +325,7 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
       notes: notes.trim() || null,
     };
     startTransition(async () => {
-      const res = trip ? await updateCustomTrip(trip.ref, input) : await createCustomTrip(input);
+      const res = trip ? await updateCustomTrip(trip.ref, input) : await createCustomTrip(input, draftPdf);
       if (!res.ok) {
         setError(res.error);
         return;
@@ -203,6 +341,17 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
+      {!trip && (
+        <QuotePdfDrop
+          pdf={draftPdf}
+          onUploaded={onDraftUploaded}
+          onRemove={() => {
+            if (draftPdf) deleteDraftItineraryPdf(draftPdf.url).catch(() => {});
+            setDraftPdf(null);
+            setFillNote(null);
+          }}
+        />
+      )}
       <section className={sectionCls}>
         <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Trip</h2>
         <div>
@@ -263,10 +412,18 @@ export function CustomTripForm({ trip }: { trip?: CustomTrip }) {
       </section>
 
       <section className={sectionCls}>
-        <div>
-          <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Itinerary</h2>
-          <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Shown day by day on the client page. Upload the PDF on the right so they can also download it.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-bold text-[var(--text-primary)]">Itinerary</h2>
+            <p className="text-[12px] text-[var(--text-tertiary)] mt-0.5">Shown day by day on the client page and in the trip confirmation PDF.</p>
+          </div>
+          {trip?.itineraryPdfUrl && (
+            <Button type="button" variant="white" size="sm" onClick={fillFromPdf} disabled={filling}>
+              <Icon name="file-pdf" size="sm" /> {filling ? "Reading PDF..." : "Fill from PDF"}
+            </Button>
+          )}
         </div>
+        {fillNote && <p className="text-[12px] text-[var(--text-secondary)] p-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">{fillNote}</p>}
         <DaysEditor days={days} onChange={setDays} />
       </section>
 

@@ -182,6 +182,27 @@ export function buildImagesFromR2(urls: string[], alt: string): { url: string; a
   ];
 }
 
+// Every object under a prefix with its last-modified time (first 1,000).
+export async function listR2Objects(prefix: string): Promise<{ key: string; lastModified: Date }[]> {
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKey = process.env.R2_ACCESS_KEY_ID;
+  const secretKey = process.env.R2_SECRET_ACCESS_KEY;
+  if (!endpoint || !accessKey || !secretKey) throw new Error("R2 credentials not configured");
+
+  const url = new URL(`${endpoint}/${BUCKET}`);
+  url.searchParams.set("list-type", "2");
+  url.searchParams.set("prefix", prefix);
+  const headers = await awsSigV4Headers("GET", url, accessKey, secretKey);
+  const res = await fetch(url.toString(), { headers });
+  if (!res.ok) throw new Error(`R2 LIST ${res.status}`);
+
+  const xml = await res.text();
+  return [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => ({
+    key: m[1].match(/<Key>([^<]+)<\/Key>/)?.[1] ?? "",
+    lastModified: new Date(m[1].match(/<LastModified>([^<]+)<\/LastModified>/)?.[1] ?? 0),
+  })).filter((o) => o.key);
+}
+
 export async function listR2Images(prefix: string): Promise<string[]> {
   try {
     const endpoint = process.env.R2_ENDPOINT;
